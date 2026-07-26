@@ -12,6 +12,8 @@ validated launch or stop requests.
 ### `LaboratoryView`
 - **Does**: Coordinates polling, stable DOM updates, selection, and control actions.
 - **Interacts with**: `/api/lab` routes and laboratory IDs in `index.html`.
+- **Does**: Feeds measured run and benchmark summaries to `LaboratoryHighlights`,
+  then focuses its evidence cards back onto the authoritative table rows.
 
 ### `renderGpus`
 - **Does**: Shows actual utilization, power, memory, and compute-process count per GPU.

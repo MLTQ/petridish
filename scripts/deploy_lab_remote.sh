@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-remote="${PETRIDISH_LAB_REMOTE:-m@192.168.0.203}"
+remote="${PETRIDISH_LAB_REMOTE:-m@192.168.0.202}"
 deploy_root="${PETRIDISH_LAB_DEPLOY_ROOT:-/home/m/Code/petridish-lab-deploy2}"
 service="${PETRIDISH_LAB_SERVICE:-petridish-lab-v12.service}"
 branch="${PETRIDISH_LAB_BRANCH:-codex/experiment-lab}"

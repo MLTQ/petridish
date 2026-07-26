@@ -21,6 +21,8 @@ control-enable contracts without requiring NVIDIA hardware or launching trainers
 - **Does**: Preserves the benchmark optimizer scale used by stability retries.
 - **Does**: Preserves the benchmark's absolute-position signal intervention.
 - **Does**: Preserves autoregressive feedback probability and warm-up provenance.
+- **Does**: Preserves straight-through estimator/temperature, clock-phase augmentation,
+  and first-target loss weighting provenance from benchmark artifacts.
 - **Does**: Preserves batch size, precision mode, and CUDA allocator provenance for
   memory-bounded benchmark cohorts.
 - **Does**: Keeps a failed benchmark visible before its first checkpoint and
