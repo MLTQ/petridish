@@ -146,6 +146,10 @@ position has a supervised next-token target is eligible. The task sampler keeps 
 own RNG, so self-context exposure never changes which clean training states the
 matched baseline receives. Interactive and persistent-corpus training default to
 zero feedback.
+Controlled headless training may select detached or straight-through self-feedback.
+Straight-through mode retains hard argmax tokens in the organism's forward trajectory
+while allowing later losses to differentiate through their probability-weighted
+embedding surrogate. Its temperature and mode are explicit benchmark parameters.
 It may also receive a dedicated position RNG for per-sequence clock-phase
 augmentation. This changes only which learned clock row is added to each sequence;
 the clean task sampler and feedback sampler retain independent RNG streams, and

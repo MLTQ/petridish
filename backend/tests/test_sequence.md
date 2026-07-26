@@ -33,6 +33,8 @@ the recurrent-order intervention is exactly zero and non-trainable from update z
 The scheduled-feedback regression allows only inputs after supervised predictions,
 executes the mixed-context model path, and rejects invalid probability, shape, and
 first-token feedback rather than silently changing the prompt.
+The straight-through regression requires exact hard-token embeddings in the forward
+pass, nonzero gradient into prior logits, and rejection of nonpositive temperature.
 The phase-augmentation regression proves that zero offsets exactly preserve the
 baseline, distinct rows may rotate the learned clock independently, malformed offsets
 fail, and training requires a dedicated RNG rather than perturbing task sampling.

@@ -33,7 +33,11 @@ from petridish.sequence_config import sequence_config
 from petridish.sequence_experiment import (
     SequenceExperiment, autoregressive_feedback_mask,
 )
-from petridish.sequence_model import CellularSequenceModel, SequenceRuntimeState
+from petridish.sequence_model import (
+    CellularSequenceModel,
+    SequenceRuntimeState,
+    straight_through_token_embedding,
+)
 from petridish.sequence_tasks import (
     SequenceBatch,
     SequenceTask,
@@ -458,17 +462,47 @@ def test_autoregressive_feedback_uses_only_preceding_supervised_predictions() ->
     assert torch.equal(feedback, expected)
     model = CellularSequenceModel(small_config(), layout=task.key, seed=4)
     result = model(batch.tokens, capture_trace=False, feedback_mask=feedback)
+    differentiable = model(
+        batch.tokens,
+        capture_trace=False,
+        feedback_mask=feedback,
+        feedback_mode="straight_through",
+    )
     assert result.logits.shape == (3, task.sequence_length, 10)
+    assert torch.equal(result.logits, differentiable.logits)
     with pytest.raises(ValueError, match="feedback mask"):
         model(batch.tokens, capture_trace=False, feedback_mask=feedback[:, :-1])
     with pytest.raises(ValueError, match="first token"):
         invalid = feedback.clone()
         invalid[:, 0] = True
         model(batch.tokens, capture_trace=False, feedback_mask=invalid)
+    with pytest.raises(ValueError, match="feedback mode"):
+        model(
+            batch.tokens, capture_trace=False, feedback_mask=feedback,
+            feedback_mode="soft",
+        )
     with pytest.raises(ValueError, match="probability"):
         autoregressive_feedback_mask(
             batch, 1.1, torch.Generator().manual_seed(5)
         )
+
+
+def test_straight_through_feedback_is_hard_forward_and_soft_backward() -> None:
+    logits = torch.tensor(
+        [[-1.0, 2.0, 0.5], [3.0, -2.0, 1.0]], requires_grad=True
+    )
+    embedding = torch.tensor(
+        [[1.0, 2.0], [3.0, 5.0], [7.0, 11.0]], requires_grad=True
+    )
+
+    selected = straight_through_token_embedding(logits, embedding, 0.8)
+
+    assert torch.equal(selected, embedding[logits.argmax(dim=1)])
+    selected.square().sum().backward()
+    assert logits.grad is not None
+    assert float(logits.grad.abs().sum()) > 0
+    with pytest.raises(ValueError, match="temperature"):
+        straight_through_token_embedding(logits, embedding, 0)
 
 
 def test_position_phase_offsets_shift_the_clock_per_sequence() -> None:

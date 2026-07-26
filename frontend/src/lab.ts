@@ -315,6 +315,8 @@ interface BenchmarkSnapshot {
   firstTargetLossWeight?: number;
   autoregressiveFeedbackProbability: number;
   autoregressiveFeedbackWarmup: number;
+  autoregressiveFeedbackMode?: "detached" | "straight_through";
+  autoregressiveFeedbackTemperature?: number;
   batchSize: number | null;
   ampMode: "off" | "bfloat16";
   cudaAllocatorConfig: string | null;
@@ -706,6 +708,10 @@ export class LaboratoryView {
         === (newest.firstTargetLossWeight ?? 1)
       && benchmark.autoregressiveFeedbackProbability === newest.autoregressiveFeedbackProbability
       && benchmark.autoregressiveFeedbackWarmup === newest.autoregressiveFeedbackWarmup
+      && (benchmark.autoregressiveFeedbackMode ?? "detached")
+        === (newest.autoregressiveFeedbackMode ?? "detached")
+      && (benchmark.autoregressiveFeedbackTemperature ?? 1)
+        === (newest.autoregressiveFeedbackTemperature ?? 1)
       && benchmark.batchSize === newest.batchSize
       && benchmark.ampMode === newest.ampMode
     ));
@@ -713,7 +719,7 @@ export class LaboratoryView {
     const chance = newest.chanceAccuracy === null
       ? ""
       : ` · chance ${this.percent(newest.chanceAccuracy)}`;
-    this.benchmarkSummary.value = `${newest.profile} · ${newest.recallMode.replace("_", " ")} · position ${newest.positionSignal}${newest.positionPhaseAugmentation ? "+jitter" : ""} · first target ×${newest.firstTargetLossWeight ?? 1} · feedback ≤${this.percent(newest.autoregressiveFeedbackProbability)} / ${newest.autoregressiveFeedbackWarmup} warm-up · batch ${newest.batchSize ?? "legacy"} · ${newest.ampMode === "bfloat16" ? "BF16" : "FP32"} · seed ${newest.seed ?? "—"} · ${newest.deterministic ? "deterministic" : "seeded"}${rngStatus}${chance} · ${newest.steps ?? "—"} updates`;
+    this.benchmarkSummary.value = `${newest.profile} · ${newest.recallMode.replace("_", " ")} · position ${newest.positionSignal}${newest.positionPhaseAugmentation ? "+jitter" : ""} · first target ×${newest.firstTargetLossWeight ?? 1} · feedback ${(newest.autoregressiveFeedbackMode ?? "detached").replace("_", "-")}@${newest.autoregressiveFeedbackTemperature ?? 1} ≤${this.percent(newest.autoregressiveFeedbackProbability)} / ${newest.autoregressiveFeedbackWarmup} warm-up · batch ${newest.batchSize ?? "legacy"} · ${newest.ampMode === "bfloat16" ? "BF16" : "FP32"} · seed ${newest.seed ?? "—"} · ${newest.deterministic ? "deterministic" : "seeded"}${rngStatus}${chance} · ${newest.steps ?? "—"} updates`;
     const visibleCohort = cohort.slice(0, SERIES_CLASSES.length);
     this.drawBenchmarkChart(visibleCohort);
     this.drawBenchmarkTopologyChart(visibleCohort);

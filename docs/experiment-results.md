@@ -1930,3 +1930,21 @@ emphasized first transition. Earlier first-position minibatches briefly reached
 The partial artifact is marked `stopped`, not complete. This is sufficient to reject
 fourfold loss emphasis as a promising optimization path, but not to report a final
 generation score.
+
+## Event-driven organism hypothesis — 2026-07-24
+
+The next long-range architecture should not assume a global
+input-process-output cadence. A sequence boundary can inject stimulus, after which
+cells advance on local readiness: accumulated dendritic evidence, energy demand,
+refractory state, and learned urgency determine whether a cell updates or emits.
+Emissions become wake signals for downstream neighborhoods, and an output is sampled
+only when the output population reaches a learned readiness attractor. Lifecycle
+reward can favor useful stimulation and successful causal participation while
+starvation, repeated overload, axon maintenance, stun/recovery, and eventual death
+shape the ecology.
+
+This is an untested architecture hypothesis, not the current benchmark. The immediate
+controlled stepping stone is straight-through autoregressive feedback: hard tokens
+still drive the forward organism, but later rollout losses differentiate through the
+probabilities that selected earlier tokens. It directly tests whether missing
+multi-token credit, rather than cell capacity, prevents closed-loop composition.

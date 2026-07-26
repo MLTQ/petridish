@@ -16,6 +16,49 @@ from .mnist_substrate import GraphSnapshot, SpatialSubstrate
 from .sequence_cells import SequenceCellRule
 
 
+AUTOREGRESSIVE_FEEDBACK_MODES = ("detached", "straight_through")
+
+
+class _HardTokenSoftGradient(torch.autograd.Function):
+    """Return an exact hard embedding with a soft-distribution input derivative."""
+
+    @staticmethod
+    def forward(
+        ctx: Any,
+        probabilities: torch.Tensor,
+        embedding_weight: torch.Tensor,
+        predicted: torch.Tensor,
+    ) -> torch.Tensor:
+        ctx.save_for_backward(embedding_weight, predicted)
+        return embedding_weight.index_select(0, predicted)
+
+    @staticmethod
+    def backward(
+        ctx: Any, gradient: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, None]:
+        embedding_weight, predicted = ctx.saved_tensors
+        probability_gradient = gradient @ embedding_weight.T
+        weight_gradient = torch.zeros_like(embedding_weight)
+        weight_gradient.index_add_(0, predicted, gradient)
+        return probability_gradient, weight_gradient, None
+
+
+def straight_through_token_embedding(
+    logits: torch.Tensor, embedding_weight: torch.Tensor, temperature: float,
+) -> torch.Tensor:
+    """Use a hard token forward while differentiating through soft probabilities."""
+
+    if temperature <= 0:
+        raise ValueError("autoregressive feedback temperature must be positive")
+    probabilities = torch.softmax(logits.float() / temperature, dim=1).to(
+        embedding_weight.dtype
+    )
+    predicted = probabilities.argmax(dim=1)
+    return _HardTokenSoftGradient.apply(
+        probabilities, embedding_weight, predicted
+    )
+
+
 @dataclass(slots=True)
 class SequenceFrame:
     """Measured graph state after consuming one token."""
@@ -333,6 +376,8 @@ class CellularSequenceModel(nn.Module):
         frame_callback: SequenceFrameCallback | None = None,
         runtime_state: SequenceRuntimeState | None = None,
         feedback_mask: torch.Tensor | None = None,
+        feedback_mode: str = "detached",
+        feedback_temperature: float = 1.0,
         position_phase_offsets: torch.Tensor | None = None,
     ) -> SequenceForward:
         """Consume discrete tokens one at a time without clearing neuron state."""
@@ -344,6 +389,10 @@ class CellularSequenceModel(nn.Module):
                 raise ValueError("feedback mask must be boolean and match token shape")
             if bool(feedback_mask[:, 0].any()):
                 raise ValueError("the first token cannot use autoregressive feedback")
+        if feedback_mode not in AUTOREGRESSIVE_FEEDBACK_MODES:
+            raise ValueError(f"unknown autoregressive feedback mode: {feedback_mode}")
+        if feedback_temperature <= 0:
+            raise ValueError("autoregressive feedback temperature must be positive")
         if position_phase_offsets is not None and (
             position_phase_offsets.shape != (tokens.shape[0],)
             or position_phase_offsets.dtype != torch.long
@@ -467,6 +516,19 @@ class CellularSequenceModel(nn.Module):
                     feedback_mask[:, position], predicted, position_tokens
                 )
             token_embedding = self.token_identity(position_tokens)
+            if (
+                feedback_mask is not None
+                and position > 0
+                and feedback_mode == "straight_through"
+            ):
+                predicted_embedding = straight_through_token_embedding(
+                    logits[-1], self.token_identity.weight, feedback_temperature
+                )
+                token_embedding = torch.where(
+                    feedback_mask[:, position].unsqueeze(1),
+                    predicted_embedding,
+                    token_embedding,
+                )
             absolute_position = start_position + position
             if position_phase_offsets is None:
                 position_embedding = self.position_identity.weight[

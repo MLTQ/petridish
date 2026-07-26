@@ -246,3 +246,8 @@ the replacement probability from zero through update 600. A dedicated RNG preven
 the intervention from changing the clean task-sampling sequence. Both parameters and
 the effective probability plus realized eligible-input fraction at every checkpoint
 are persisted.
+`--autoregressive-feedback-mode straight_through` preserves hard generated tokens in
+the forward pass while permitting future losses to differentiate through earlier
+token probabilities. `--autoregressive-feedback-temperature` controls only that
+backward surrogate. Mode and temperature are persisted in cohort identity; ordinary
+generation remains hard and receives no teacher tokens.

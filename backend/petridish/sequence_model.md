@@ -23,6 +23,10 @@ masked position, the preceding prediction replaces the supplied teacher token be
 the distributed sensory code is written. Selection is discrete and detached, while
 the resulting recurrent trajectory remains fully differentiable. The first token can
 never be replaced, and ordinary training/inference omits the mask entirely.
+The `straight_through` feedback mode keeps that same hard predicted token in the
+forward simulation but replaces the embedding lookup's backward derivative with a
+temperature-scaled softmax derivative. Later token losses can therefore credit or
+blame earlier predictions without giving evaluation a soft-token shortcut.
 
 An optional per-sequence position-phase offset rotates the learned clock while leaving
 token order, recurrent state, cells, and graph unchanged. A batch may therefore retain

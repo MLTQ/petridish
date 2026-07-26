@@ -16,6 +16,7 @@ import torch
 from .sequence_config import sequence_config
 from .sequence_cells import CELL_ARCHITECTURES
 from .sequence_experiment import SequenceExperiment
+from .sequence_model import AUTOREGRESSIVE_FEEDBACK_MODES
 from .token_compositional_grammar_task import (
     compositional_generation_audit,
     compositional_grammar_provenance,
@@ -187,6 +188,8 @@ def run_benchmark(
     first_target_loss_weight: float = 1.0,
     autoregressive_feedback_probability: float = 0.0,
     autoregressive_feedback_warmup: int = 0,
+    autoregressive_feedback_mode: str = "detached",
+    autoregressive_feedback_temperature: float = 1.0,
     output_path: Path | None = None,
     deterministic: bool = False,
 ) -> dict[str, Any]:
@@ -209,6 +212,17 @@ def run_benchmark(
         raise ValueError("autoregressive feedback probability must be between zero and one")
     if autoregressive_feedback_warmup < 0:
         raise ValueError("autoregressive feedback warm-up cannot be negative")
+    if autoregressive_feedback_mode not in AUTOREGRESSIVE_FEEDBACK_MODES:
+        raise ValueError(
+            f"unknown autoregressive feedback mode: {autoregressive_feedback_mode}"
+        )
+    if autoregressive_feedback_temperature <= 0:
+        raise ValueError("autoregressive feedback temperature must be positive")
+    if (
+        autoregressive_feedback_mode != "detached"
+        and autoregressive_feedback_probability == 0
+    ):
+        raise ValueError("differentiable feedback mode requires nonzero feedback")
     if (
         autoregressive_feedback_probability > 0
         and task != "token_compositional_grammar"
@@ -294,6 +308,8 @@ def run_benchmark(
                 f"{'on' if position_phase_augmentation else 'off'} · feedback≤"
                 f"{autoregressive_feedback_probability:g}"
                 f"/{autoregressive_feedback_warmup} warm-up · "
+                f"feedback-mode {autoregressive_feedback_mode}"
+                f"@{autoregressive_feedback_temperature:g} · "
                 f"first-target×{first_target_loss_weight:g} · "
                 f"lr×{learning_rate_scale:g}"
                 if expected_profile is not None else None
@@ -308,6 +324,10 @@ def run_benchmark(
                 autoregressive_feedback_probability
             ),
             "autoregressiveFeedbackWarmup": autoregressive_feedback_warmup,
+            "autoregressiveFeedbackMode": autoregressive_feedback_mode,
+            "autoregressiveFeedbackTemperature": (
+                autoregressive_feedback_temperature
+            ),
             "batchSize": config.batch_size,
             "ampMode": experiment.amp_mode,
             "cudaAllocatorConfig": (
@@ -392,6 +412,10 @@ def run_benchmark(
                 1,
                 autoregressive_feedback_probability=feedback_probability,
                 feedback_generator=feedback_generator,
+                autoregressive_feedback_mode=autoregressive_feedback_mode,
+                autoregressive_feedback_temperature=(
+                    autoregressive_feedback_temperature
+                ),
                 position_phase_augmentation=position_phase_augmentation,
                 position_generator=position_generator,
                 first_target_loss_weight=first_target_loss_weight,
@@ -548,6 +572,14 @@ def main() -> None:
         "--autoregressive-feedback-probability", type=float, default=0.0
     )
     parser.add_argument("--autoregressive-feedback-warmup", type=int, default=0)
+    parser.add_argument(
+        "--autoregressive-feedback-mode",
+        choices=AUTOREGRESSIVE_FEEDBACK_MODES,
+        default="detached",
+    )
+    parser.add_argument(
+        "--autoregressive-feedback-temperature", type=float, default=1.0
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--deterministic", action="store_true")
     args = parser.parse_args()
@@ -567,6 +599,10 @@ def main() -> None:
             args.autoregressive_feedback_probability
         ),
         autoregressive_feedback_warmup=args.autoregressive_feedback_warmup,
+        autoregressive_feedback_mode=args.autoregressive_feedback_mode,
+        autoregressive_feedback_temperature=(
+            args.autoregressive_feedback_temperature
+        ),
         output_path=args.output,
         deterministic=args.deterministic,
     )

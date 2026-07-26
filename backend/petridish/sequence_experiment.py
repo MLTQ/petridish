@@ -398,6 +398,8 @@ class SequenceExperiment:
         progress_callback: Callable[[str, int, int], None] | None = None,
         autoregressive_feedback_probability: float = 0.0,
         feedback_generator: torch.Generator | None = None,
+        autoregressive_feedback_mode: str = "detached",
+        autoregressive_feedback_temperature: float = 1.0,
         position_phase_augmentation: bool = False,
         position_generator: torch.Generator | None = None,
         first_target_loss_weight: float = 1.0,
@@ -467,6 +469,8 @@ class SequenceExperiment:
                 frame_callback=observe_frame if progress_callback is not None else None,
                 runtime_state=runtime_state,
                 feedback_mask=feedback_mask,
+                feedback_mode=autoregressive_feedback_mode,
+                feedback_temperature=autoregressive_feedback_temperature,
                 position_phase_offsets=position_phase_offsets,
             )
         task_loss, accuracy = self._masked_loss_accuracy(
@@ -720,6 +724,8 @@ class SequenceExperiment:
         *,
         autoregressive_feedback_probability: float = 0.0,
         feedback_generator: torch.Generator | None = None,
+        autoregressive_feedback_mode: str = "detached",
+        autoregressive_feedback_temperature: float = 1.0,
         position_phase_augmentation: bool = False,
         position_generator: torch.Generator | None = None,
         first_target_loss_weight: float = 1.0,
@@ -733,6 +739,8 @@ class SequenceExperiment:
             )
         if autoregressive_feedback_probability > 0 and feedback_generator is None:
             raise ValueError("autoregressive feedback requires a dedicated generator")
+        if autoregressive_feedback_temperature <= 0:
+            raise ValueError("autoregressive feedback temperature must be positive")
         if position_phase_augmentation and position_generator is None:
             raise ValueError(
                 "position phase augmentation requires a dedicated generator"
@@ -748,6 +756,10 @@ class SequenceExperiment:
                     autoregressive_feedback_probability
                 ),
                 feedback_generator=feedback_generator,
+                autoregressive_feedback_mode=autoregressive_feedback_mode,
+                autoregressive_feedback_temperature=(
+                    autoregressive_feedback_temperature
+                ),
                 position_phase_augmentation=position_phase_augmentation,
                 position_generator=position_generator,
                 first_target_loss_weight=first_target_loss_weight,
