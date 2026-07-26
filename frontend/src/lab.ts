@@ -1,3 +1,7 @@
+import {
+  LaboratoryHighlights,
+} from "./lab_highlights";
+
 interface GpuProcess {
   gpuUuid: string;
   pid: number;
@@ -420,6 +424,14 @@ export class LaboratoryView {
   private readonly benchmarkTopologyChart = required<SVGSVGElement>("#benchmark-topology-chart");
   private readonly benchmarkLegend = required<HTMLElement>("#benchmark-chart-legend");
   private readonly benchmarkSummary = required<HTMLOutputElement>("#benchmark-summary");
+  private readonly highlights = new LaboratoryHighlights(
+    required<HTMLElement>("#laboratory-highlights"),
+    required<HTMLOutputElement>("#laboratory-highlight-summary"),
+    {
+      inspectRun: (runId) => this.inspectRun(runId),
+      inspectBenchmark: (benchmarkId) => this.inspectBenchmark(benchmarkId),
+    },
+  );
   private selectedRuns = new Set<string>();
   private histories = new Map<string, MetricRecord[]>();
   private snapshot: LaboratorySnapshot | null = null;
@@ -480,6 +492,7 @@ export class LaboratoryView {
     this.selectedRuns = new Set([...this.selectedRuns].filter((id) => known.has(id)));
     this.renderRuns(snapshot.runs, snapshot.gpus);
     this.renderRunDiagnostics(snapshot.runs);
+    this.highlights.render(snapshot.runs, snapshot.benchmarks ?? []);
     this.populateSelect(
       this.gpuSelect,
       snapshot.gpus.map((gpu) => ({ value: gpu.uuid, label: gpu.name })),
@@ -631,6 +644,7 @@ export class LaboratoryView {
           ? "—"
           : `${final.livingCells} cells · ${final.edgeCount ?? "—"} edges · +${final.cumulativeBirths ?? 0}/−${final.cumulativeDeaths ?? 0}`;
       const row = document.createElement("tr");
+      row.dataset.benchmarkId = benchmark.id;
       const execution = `batch ${benchmark.batchSize ?? "legacy"} · ${benchmark.ampMode === "bfloat16" ? "BF16" : "FP32"}`;
       const compositionalEvidence = benchmark.task !== "token_compositional_grammar"
         ? null
@@ -870,6 +884,7 @@ export class LaboratoryView {
     const gpuNames = new Map(gpus.map((gpu) => [gpu.uuid, gpu.name.replace("NVIDIA GeForce ", "")]));
     const rows = runs.map((run) => {
       const row = document.createElement("tr");
+      row.dataset.runId = run.id;
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = this.selectedRuns.has(run.id);
@@ -1044,6 +1059,40 @@ export class LaboratoryView {
       rows.push(row);
     }
     this.runsHost.replaceChildren(...rows);
+  }
+
+  private inspectRun(runId: string): void {
+    if (!this.snapshot?.runs.some((run) => run.id === runId)) return;
+    if (!this.selectedRuns.has(runId) && this.selectedRuns.size >= SERIES_CLASSES.length) {
+      const oldest = this.selectedRuns.values().next().value as string | undefined;
+      if (oldest) this.selectedRuns.delete(oldest);
+    }
+    this.selectedRuns.add(runId);
+    this.renderRuns(this.snapshot.runs, this.snapshot.gpus);
+    this.renderRunDiagnostics(this.snapshot.runs);
+    void this.refreshHistories();
+    this.focusTableRow(this.runsHost, "runId", runId);
+  }
+
+  private inspectBenchmark(benchmarkId: string): void {
+    this.focusTableRow(this.benchmarksHost, "benchmarkId", benchmarkId);
+  }
+
+  private focusTableRow(
+    host: HTMLTableSectionElement,
+    dataKey: "runId" | "benchmarkId",
+    value: string,
+  ): void {
+    const row = [...host.querySelectorAll<HTMLTableRowElement>("tr")].find(
+      (candidate) => candidate.dataset[dataKey] === value,
+    );
+    if (!row) return;
+    row.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    row.classList.remove("highlight-target");
+    window.requestAnimationFrame(() => {
+      row.classList.add("highlight-target");
+      window.setTimeout(() => row.classList.remove("highlight-target"), 1800);
+    });
   }
 
   private renderRunDiagnostics(runs: RunSnapshot[]): void {

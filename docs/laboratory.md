@@ -62,7 +62,7 @@ PETRIDISH_RUN_ROOT=/home/m/Code/petridish/runs \
 From the Mac:
 
 ```bash
-ssh -N -L 8000:127.0.0.1:8000 m@192.168.0.203
+ssh -N -L 8000:127.0.0.1:8000 m@192.168.0.202
 ```
 
 Then open <http://127.0.0.1:8000/>. The tunnel is the access boundary; do not

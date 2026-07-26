@@ -15,6 +15,9 @@ experiment laboratory above the live organism.
 ### `.laboratory`
 - **Does**: Hosts measured GPU lanes, persisted-run comparison, rolling-loss chart,
   and an explicitly enabled launch form without displacing live dish controls.
+- **Does**: Leads with a concise research north star and evidence-ranked vault for
+  checkpoint-backed held-out competence, warm lived trajectories, closed-loop
+  composition, and the newest controlled intervention.
 - **Does**: Places selected-run topology, routing, lifecycle, pruning, and fixed-prompt
   generation evidence directly below the corresponding loss histories.
 - **Does**: Includes startup, settling, and steady-state held-out position bands so

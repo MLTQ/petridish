@@ -24,7 +24,7 @@ organism that shares the supervisor's systemd cgroup.
 
 The remote, deploy root, service, and branch may be overridden with
 `PETRIDISH_LAB_REMOTE`, `PETRIDISH_LAB_DEPLOY_ROOT`, `PETRIDISH_LAB_SERVICE`, and
-`PETRIDISH_LAB_BRANCH`.
+`PETRIDISH_LAB_BRANCH`. The current Aine default is `m@192.168.0.202`.
 
 ## Contract
 

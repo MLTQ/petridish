@@ -105,6 +105,9 @@ explicitly enabled trainer processes.
   ablations remain separate benchmark cohorts.
 - **Does**: Preserves scheduled self-context probability and warm-up so exposure-bias
   interventions remain separate from teacher-forced baselines.
+- **Does**: Preserves feedback estimator and temperature, position-phase augmentation,
+  and first-target loss weighting so the latest autoregressive controls cannot be
+  mislabeled as detached fixed-phase baselines.
 - **Does**: Preserves effective batch size, autocast precision, and allocator
   configuration so memory-bounded replications cannot merge with full-precision
   optimizer cohorts.

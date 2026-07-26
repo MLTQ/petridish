@@ -15,6 +15,9 @@ chart encoding.
 ### Remote laboratory
 - **Does**: Gives two measured GPU lanes equal stable width, keeps run comparison
   tabular, and places the loss chart beside it without affecting dish geometry.
+- **Does**: Places a responsive evidence-card vault above the dense tables, with
+  separate visual hierarchy for saved-organism metrics, causal evidence, status,
+  and direct inspection actions.
 - **Interacts with**: `.laboratory`, `.gpu-lane`, `.run-table`, and `lab.ts`.
 - **Does**: Places the controlled benchmark table beside its shared-scale held-out
   accuracy curve and uses point markers only for actual curriculum transitions.
@@ -26,6 +29,8 @@ chart encoding.
   bounded table wrapper rather than expanding the laboratory or dish geometry.
 - **Interacts with**: `.benchmark-grid`, `#benchmark-chart`, and persisted artifacts.
 - **Does**: Reflows the launch form and GPU lanes at existing responsive breakpoints.
+- **Does**: Constrains long lineage and intervention tables to their own horizontal
+  scrollers so tablet and phone layouts do not widen the whole page.
 - **Does**: Applies the same responsive control geometry to fresh-launch and
   same-lineage continuation forms, and marks real phase boundaries with restrained
   series-colored lines on the loss chart.

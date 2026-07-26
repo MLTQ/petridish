@@ -1634,11 +1634,23 @@ class Laboratory:
                     "broadcastGain": payload.get("broadcastGain"),
                     "learningRateScale": payload.get("learningRateScale", 1.0),
                     "positionSignal": payload.get("positionSignal", "learned"),
+                    "positionPhaseAugmentation": payload.get(
+                        "positionPhaseAugmentation", False
+                    ),
+                    "firstTargetLossWeight": payload.get(
+                        "firstTargetLossWeight", 1.0
+                    ),
                     "autoregressiveFeedbackProbability": payload.get(
                         "autoregressiveFeedbackProbability", 0.0
                     ),
                     "autoregressiveFeedbackWarmup": payload.get(
                         "autoregressiveFeedbackWarmup", 0
+                    ),
+                    "autoregressiveFeedbackMode": payload.get(
+                        "autoregressiveFeedbackMode", "detached"
+                    ),
+                    "autoregressiveFeedbackTemperature": payload.get(
+                        "autoregressiveFeedbackTemperature", 1.0
                     ),
                     "batchSize": payload.get("batchSize"),
                     "ampMode": payload.get("ampMode", "off"),
