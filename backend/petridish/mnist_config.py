@@ -11,6 +11,7 @@ class MnistModelConfig:
 
     width: int = 64
     height: int = 64
+    cell_architecture: str = "gru"
     hidden_channels: int = 16
     genotype_channels: int = 16
     edge_slots: int = 4
@@ -30,6 +31,10 @@ class MnistModelConfig:
     broadcast_decay: float = 0.85
     fast_weight_gain: float = 0.0
     fast_weight_decay: float = 0.95
+    binding_memory_gain: float = 0.0
+    binding_memory_temperature: float = 0.08
+    binding_token_values: int = 0
+    binding_address_regularization: float = 0.0
     batch_size: int = 16
     learning_rate: float = 0.001
     readout_learning_rate: float = 0.005
@@ -42,6 +47,7 @@ class MnistModelConfig:
     gradient_clip: float = 1.0
     weight_decay: float = 0.0002
     max_weight: float = 2.0
+    structural_enabled: int = 1
     structural_interval: int = 16
     structural_warmup_trials: int = 512
     structure_accuracy_threshold: float = 0.70
@@ -57,6 +63,10 @@ class MnistModelConfig:
     edge_grace_trials: int = 32
     prune_utility: float = 0.012
     max_pruned_per_generation: int = 384
+    max_grown_per_generation: int = 192
+    axon_growth_cost: float = 0.0
+    axon_growth_energy_reserve: float = 0.0
+    new_axon_initial_utility: float = 0.04
     lifecycle_enabled: int = 1
     lifecycle_warmup_trials: int = 128
     lifecycle_interval: int = 16
@@ -66,11 +76,19 @@ class MnistModelConfig:
     energy_recovery: float = 0.012
     starvation_cost: float = 0.30
     overload_cost: float = 0.30
+    stun_enabled: int = 1
+    stun_load_threshold: float = 0.55
+    stun_recovery_probability: float = 0.35
+    stun_min_generations: int = 1
+    excitotoxic_damage_per_stun: float = 0.20
+    excitotoxic_damage_recovery: float = 0.02
+    excitotoxic_death_threshold: float = 1.0
     maintenance_cost: float = 0.00035
     task_energy_bonus: float = 0.006
     death_energy: float = 0.035
     max_deaths_per_generation: int = 192
     births_per_generation: int = 32
+    births_replace_deaths: int = 0
     birth_signal: float = 0.08
     birth_local_density_max: float = 0.38
     birth_energy: float = 0.65

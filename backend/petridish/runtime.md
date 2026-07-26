@@ -8,8 +8,8 @@ training and intervention mutations behind one lock.
 ## Components
 
 ### `ExperimentRuntime`
-- **Does**: Lazily owns MNIST, associative-recall, synthetic tiny-language, and
-  Tiny Shakespeare organisms;
+- **Does**: Lazily owns MNIST, associative-recall, synthetic tiny-language,
+  Tiny Shakespeare, and token-level TinyStories organisms;
   switching preserves each organism's learned state.
 - **Interacts with**: FastAPI WebSockets, experiment classes, `build_snapshot`.
 
@@ -33,6 +33,30 @@ training and intervention mutations behind one lock.
   forward passes and evaluation batches.
 - **Does**: Includes a monotonic control revision so observers reject snapshots
   serialized before a newer Play, Pause, or cadence command.
+- **Does**: Publishes discovered local checkpoint identifiers and the source of
+  the currently loaded organism.
+
+### `_discover_saved_organisms` / `_load_saved_organism`
+- **Does**: Discovers only `runs/*/latest.pt` files and exposes opaque directory
+  identifiers rather than accepting arbitrary paths from the viewer.
+- **Does**: Omits manifest-described 64×64 corpus checkpoints whose 64- or
+  66-port banks wrap onto a second boundary column, and rejects any legacy
+  checkpoint whose restored task ports cannot fit into one interior-height column.
+- **Does**: Validates Tiny Shakespeare or TinyStories task metadata, tokenizer
+  profile, vocabulary, and configuration, restores the complete trainer checkpoint,
+  and rebuilds one measured visual trace. TinyStories checkpoints without profile
+  metadata retain the legacy wordpiece contract.
+- **Does**: Restores repeated-shard curriculum metadata when present so the viewer
+  describes the same experience distribution as the checkpointed lineage.
+- **Rationale**: Checkpoints use trusted local PyTorch payloads; the WebSocket
+  command cannot escape the repository run directory.
+
+### `checkpoint_root_from_environment`
+- **Does**: Uses `PETRIDISH_RUN_ROOT` as the shared checkpoint catalog, falling back
+  to the deploy-local `runs/` directory for ordinary standalone execution.
+- **Interacts with**: The same service setting used by `Laboratory` run discovery.
+- **Rationale**: Training and interactive inference must refer to one authoritative
+  checkpoint rather than silently looking in different worktrees.
 
 ### `_run_sequence_visual_update`
 - **Does**: Runs one sequence optimizer update in a worker while relaying sampled
@@ -48,7 +72,7 @@ training and intervention mutations behind one lock.
   accumulating stale frames. The cadence selector controls token sampling stride.
 
 ### `handle_command`
-- **Does**: Bounds and applies experiment switching, playback, reset, lesion,
+- **Does**: Bounds and applies experiment switching, playback, reset,
   evaluation, forced lifecycle cycles, speed, and atomic hyperparameter restarts.
 - **Interacts with**: Frontend `ExperimentSocket`.
 - **Does**: Pauses corpus experiments while replacing the prompt or generating
@@ -60,6 +84,8 @@ training and intervention mutations behind one lock.
   before acquiring that lock.
 - **Does**: Passes the active task identity into configuration validation so the
   68×68 geometry is accepted only for Tiny Shakespeare.
+- **Does**: Loads saved organisms paused for testing and clears their checkpoint
+  identity if Reset or Apply & restart replaces them.
 
 ## Contracts
 
@@ -69,6 +95,7 @@ training and intervention mutations behind one lock.
 | Frontend | Command `type` names and payload fields remain stable | Command schema |
 | Scientific state | Commands never race a physics tick or optimizer update | Removing lock discipline |
 | Hyperparameters | Values validate before a new organism replaces the old one | In-place config mutation |
+| Service deployment | `PETRIDISH_RUN_ROOT` controls both run monitoring and viewer loading | Environment name or path semantics |
 
 ## Notes
 

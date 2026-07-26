@@ -1,6 +1,7 @@
 import "./styles.css";
 
 import { HistoryChart } from "./chart";
+import { LaboratoryView } from "./lab";
 import type {
   ExperimentSnapshot,
   HyperparameterSnapshot,
@@ -19,9 +20,6 @@ function required<T extends Element>(selector: string): T {
 const host = required<HTMLElement>("#dish-host");
 const connection = required<HTMLElement>("#connection-status");
 const playPause = required<HTMLButtonElement>("#play-pause");
-const lesionToggle = required<HTMLButtonElement>("#lesion-toggle");
-const lesionRadius = required<HTMLInputElement>("#lesion-radius");
-const lesionRadiusValue = required<HTMLOutputElement>("#lesion-radius-value");
 const edgeThreshold = required<HTMLInputElement>("#edge-threshold");
 const edgeThresholdValue = required<HTMLOutputElement>("#edge-threshold-value");
 const inspector = required<HTMLElement>("#inspector");
@@ -34,11 +32,12 @@ const generationPrompt = required<HTMLTextAreaElement>("#generation-prompt");
 const fastTraining = required<HTMLButtonElement>("#fast-training");
 const trainingStatus = required<HTMLOutputElement>("#training-status");
 const sequenceTrainingControls = required<HTMLElement>("#sequence-training-controls");
+const savedOrganismSelect = required<HTMLSelectElement>("#saved-organism-select");
+const savedOrganismLoad = required<HTMLButtonElement>("#saved-organism-load");
+const savedOrganismStatus = required<HTMLOutputElement>("#saved-organism-status");
 
 let currentSnapshot: ExperimentSnapshot | null = null;
 let playing = true;
-let lesionArmed = false;
-let lastLesionAt = 0;
 let configurationSignature = "";
 let currentExperiment: ExperimentSnapshot["experiment"] | null = null;
 let pendingTrainingMode: boolean | null = null;
@@ -47,6 +46,8 @@ let pendingExperiment: ExperimentSnapshot["experiment"] | null = null;
 let pendingSpeed: number | null = null;
 let lastControlRevision = -1;
 let cadenceKind: ExperimentSnapshot["task"]["kind"] | null = null;
+let savedOrganismSignature = "";
+let pendingSavedOrganism: string | null = null;
 const pendingHyperparameters = new Map<string, number>();
 
 const socket = new ExperimentSocket(
@@ -59,6 +60,8 @@ const socket = new ExperimentSocket(
       pendingExperiment = null;
       experimentSelect.disabled = false;
       pendingSpeed = null;
+      pendingSavedOrganism = null;
+      savedOrganismLoad.disabled = savedOrganismSelect.options.length === 0;
     }
     connection.className = `connection ${status}`;
     connection.querySelector("span:last-child")!.textContent = status;
@@ -70,6 +73,7 @@ const socket = new ExperimentSocket(
       hyperparameterStatus.value = message;
       hyperparameterApply.disabled = false;
     }
+    if (pendingSavedOrganism !== null) savedOrganismStatus.value = message;
     pendingTrainingMode = null;
     fastTraining.disabled = false;
     pendingPlayback = null;
@@ -77,18 +81,13 @@ const socket = new ExperimentSocket(
     pendingExperiment = null;
     experimentSelect.disabled = false;
     pendingSpeed = null;
+    pendingSavedOrganism = null;
+    savedOrganismSelect.disabled = savedOrganismSelect.options.length === 0;
+    savedOrganismLoad.disabled = savedOrganismSelect.options.length === 0;
   },
 );
 
 const renderer = new DishRenderer(host, (x, y, painting) => {
-  if (lesionArmed) {
-    const now = performance.now();
-    if (!painting || now - lastLesionAt > 70) {
-      lastLesionAt = now;
-      socket.send({ type: "lesion", x, y, radius: Number(lesionRadius.value) });
-    }
-    return;
-  }
   if (!painting && currentSnapshot) {
     const cellX = Math.floor(x);
     const cellY = Math.floor(y);
@@ -105,6 +104,8 @@ const history = new HistoryChart(
 );
 
 await renderer.initialize();
+const laboratoryView = new LaboratoryView();
+laboratoryView.start();
 socket.connect();
 
 playPause.addEventListener("click", () => {
@@ -152,6 +153,15 @@ experimentSelect.addEventListener("change", () => {
     name: pendingExperiment,
   });
 });
+savedOrganismLoad.addEventListener("click", () => {
+  const organism = savedOrganismSelect.value;
+  if (!organism || pendingSavedOrganism !== null) return;
+  pendingSavedOrganism = organism;
+  savedOrganismSelect.disabled = true;
+  savedOrganismLoad.disabled = true;
+  savedOrganismStatus.value = "loading checkpoint…";
+  socket.send({ type: "load", organism });
+});
 hyperparameterControls.addEventListener("input", (event) => {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || input.type !== "range") return;
@@ -185,15 +195,6 @@ edgeThreshold.addEventListener("input", () => {
   edgeThresholdValue.value = Number(edgeThreshold.value).toFixed(2);
   renderer.setEdgeThreshold(Number(edgeThreshold.value));
 });
-lesionRadius.addEventListener("input", () => {
-  lesionRadiusValue.value = `${Number(lesionRadius.value).toFixed(1)} cells`;
-});
-lesionToggle.addEventListener("click", () => {
-  lesionArmed = !lesionArmed;
-  lesionToggle.setAttribute("aria-pressed", String(lesionArmed));
-  lesionToggle.textContent = lesionArmed ? "Armed" : "Arm";
-  host.classList.toggle("lesion-armed", lesionArmed);
-});
 window.addEventListener("beforeunload", () => socket.close());
 
 function receiveSnapshot(snapshot: ExperimentSnapshot): void {
@@ -211,6 +212,7 @@ function receiveSnapshot(snapshot: ExperimentSnapshot): void {
     experimentSelect.disabled = false;
   }
   experimentSelect.value = pendingExperiment ?? snapshot.experiment;
+  updateSavedOrganisms(snapshot.runtime);
   connection.className = "connection connected";
   connection.querySelector("span:last-child")!.textContent = "connected";
   host.setAttribute(
@@ -273,13 +275,21 @@ function receiveSnapshot(snapshot: ExperimentSnapshot): void {
     `${snapshot.metrics.meanEnergy.toFixed(3)} · ${snapshot.metrics.stressedCells.toLocaleString()} stressed`,
   );
   text("#metric-age", `${snapshot.metrics.meanAge.toFixed(1)} trials`);
+  const sequenceTask = snapshot.task.kind === "sequence" ? snapshot.task : null;
+  text("#metric-turnover-label", sequenceTask ? "turnover (cells · edges)" : "population turnover");
   text(
     "#metric-turnover",
-    `${snapshot.task.cumulativeBirths.toLocaleString()} born · ${snapshot.task.cumulativeDeaths.toLocaleString()} died`,
+    sequenceTask
+      ? `+${sequenceTask.cumulativeBirths.toLocaleString()}/−${sequenceTask.cumulativeDeaths.toLocaleString()} · +${sequenceTask.cumulativeGrownEdges.toLocaleString()}/−${sequenceTask.cumulativePrunedEdges.toLocaleString()}`
+      : `${snapshot.task.cumulativeBirths.toLocaleString()} born · ${snapshot.task.cumulativeDeaths.toLocaleString()} died`,
   );
   text(
     "#metric-death-causes",
-    `${snapshot.task.deathCauses.starvation} starved · ${snapshot.task.deathCauses.overload} overloaded · ${snapshot.task.deathCauses.maintenance} maintenance`,
+    `${snapshot.task.deathCauses.starvation} starved · ${snapshot.task.deathCauses.excitotoxicity} excitotoxic · ${snapshot.task.deathCauses.maintenance} maintenance`,
+  );
+  text(
+    "#metric-homeostasis",
+    `${snapshot.metrics.meanEnergy.toFixed(3)} energy · ${snapshot.metrics.stunnedCells.toLocaleString()} stunned · ${snapshot.metrics.meanExcitotoxicDamage.toFixed(3)} damage`,
   );
   const minimumHops = snapshot.metrics.minimumOutputHops;
   const medianHops = snapshot.metrics.medianOutputHops;
@@ -290,8 +300,14 @@ function receiveSnapshot(snapshot: ExperimentSnapshot): void {
       : `${minimumHops} min · ${medianHops ?? minimumHops} median`,
   );
   text(
+    "#metric-reachability-label",
+    sequenceTask ? "output reach token / context / graph" : "output reach step / graph",
+  );
+  text(
     "#metric-reachability",
-    `${snapshot.metrics.temporallyReachableOutputs ?? 0}/${snapshot.metrics.reachableOutputs ?? 0}`,
+    sequenceTask
+      ? `${snapshot.metrics.temporallyReachableOutputs ?? 0}/${snapshot.metrics.contextReachableOutputs ?? 0}/${snapshot.metrics.reachableOutputs ?? 0}`
+      : `${snapshot.metrics.temporallyReachableOutputs ?? 0}/${snapshot.metrics.reachableOutputs ?? 0}`,
   );
   text("#metric-attention", (snapshot.metrics.meanAttentionEntropy ?? 0).toFixed(3));
   text(
@@ -299,6 +315,41 @@ function receiveSnapshot(snapshot: ExperimentSnapshot): void {
     `${(snapshot.metrics.activeParameters ?? 0).toLocaleString()} · ${(snapshot.metrics.parametersPerLivingCell ?? 0).toFixed(1)}/cell`,
   );
   if (snapshot.configuration) renderHyperparameters(snapshot.configuration.parameters);
+}
+
+function updateSavedOrganisms(runtime: ExperimentSnapshot["runtime"]): void {
+  const signature = runtime.savedOrganisms
+    .map((organism) => `${organism.id}:${organism.label}`)
+    .join("|");
+  if (signature !== savedOrganismSignature) {
+    const previous = savedOrganismSelect.value;
+    savedOrganismSelect.replaceChildren(
+      ...runtime.savedOrganisms.map((organism) => {
+        const option = document.createElement("option");
+        option.value = organism.id;
+        option.textContent = organism.label;
+        return option;
+      }),
+    );
+    savedOrganismSignature = signature;
+    if (runtime.savedOrganisms.some((organism) => organism.id === previous)) {
+      savedOrganismSelect.value = previous;
+    }
+  }
+  if (pendingSavedOrganism === runtime.loadedOrganism) pendingSavedOrganism = null;
+  if (runtime.loadedOrganism && document.activeElement !== savedOrganismSelect) {
+    savedOrganismSelect.value = runtime.loadedOrganism;
+  }
+  const empty = runtime.savedOrganisms.length === 0;
+  savedOrganismSelect.disabled = empty || pendingSavedOrganism !== null;
+  savedOrganismLoad.disabled = empty || pendingSavedOrganism !== null;
+  savedOrganismStatus.value = pendingSavedOrganism !== null
+    ? "loading checkpoint…"
+    : runtime.loadedOrganism
+      ? `loaded · ${runtime.loadedOrganism}`
+      : empty
+        ? "no checkpoints found"
+        : `${runtime.savedOrganisms.length} checkpoint${runtime.savedOrganisms.length === 1 ? "" : "s"} available`;
 }
 
 function updateMnistTask(task: MnistTaskSnapshot): void {
@@ -343,7 +394,7 @@ function updateSequenceTask(
   required<HTMLElement>("#sequence-preview-panel").hidden = false;
   required<HTMLElement>("#generation-panel").hidden = !task.interactive;
   sequenceTrainingControls.hidden = false;
-  text("#task-name", `${task.title.toLowerCase()} organism`);
+  text("#task-name", task.title.toLowerCase());
   text(
     "#task-phase",
     runtime.computePhase === "idle"
@@ -365,9 +416,12 @@ function updateSequenceTask(
     );
   }
   if (task.datasetName) {
+    const unit = task.datasetTokens > 0
+      ? `${task.datasetTokens.toLocaleString()} tokens · ${task.contextLength}-token context${task.tokenizerName ? ` · ${task.tokenizerName}` : ""}`
+      : `${task.datasetCharacters.toLocaleString()} characters · ${task.contextLength}-character context`;
     text(
       "#sequence-description",
-      `${task.description} ${task.datasetCharacters.toLocaleString()} characters · ${task.contextLength}-character context.`,
+      `${task.description} ${unit}.`,
     );
   }
   const position = Math.max(0, Math.min(task.position, task.tokens.length - 1));
@@ -475,6 +529,7 @@ function visibleToken(token: string): string {
   if (token === "\n") return "↵ newline";
   if (token === "\t") return "⇥ tab";
   if (token === " ") return "␠ space";
+  if (token.startsWith(" ")) return `␠${token.slice(1)}`;
   return token || "—";
 }
 

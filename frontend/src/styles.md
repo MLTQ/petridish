@@ -3,13 +3,32 @@
 ## Purpose
 
 Defines the responsive laboratory UI, restrained dark scientific palette,
-control states, canvas sizing, metrics, task readouts, and chart encoding.
+control states, GPU/run monitoring, canvas sizing, metrics, task readouts, and
+chart encoding.
 
 ## Components
 
 ### Shell and top bar
 - **Does**: Establishes identity, connection state, and always-visible task metrics.
 - **Interacts with**: `.topbar`, `.brand`, `.connection`, and `.top-metrics`.
+
+### Remote laboratory
+- **Does**: Gives two measured GPU lanes equal stable width, keeps run comparison
+  tabular, and places the loss chart beside it without affecting dish geometry.
+- **Interacts with**: `.laboratory`, `.gpu-lane`, `.run-table`, and `lab.ts`.
+- **Does**: Places the controlled benchmark table beside its shared-scale held-out
+  accuracy curve and uses point markers only for actual curriculum transitions.
+- **Does**: Keeps the aligned topology-retention plot fixed-height and distinguishes
+  population from edges by line style rather than an unrelated color mapping.
+- **Does**: Provides five stable series identities, matching the bounded causal
+  lifecycle matrix without cycling colors.
+- **Does**: Keeps progress and resource columns in the existing horizontally
+  bounded table wrapper rather than expanding the laboratory or dish geometry.
+- **Interacts with**: `.benchmark-grid`, `#benchmark-chart`, and persisted artifacts.
+- **Does**: Reflows the launch form and GPU lanes at existing responsive breakpoints.
+- **Does**: Applies the same responsive control geometry to fresh-launch and
+  same-lineage continuation forms, and marks real phase boundaries with restrained
+  series-colored lines on the loss chart.
 
 ### Dish layout
 - **Does**: Gives the visualization dominant space and keeps controls/legend
@@ -22,8 +41,9 @@ control states, canvas sizing, metrics, task readouts, and chart encoding.
   cannot reflow the side controls.
 
 ### Side panels
-- **Does**: Styles interventions, cadence, history, hyperparameter controls, and
-  inspector as compact peers independent of the dynamic task readout.
+- **Does**: Styles interventions, cadence, saved-organism loading, history,
+  hyperparameter controls, and inspector as compact peers independent of the
+  dynamic task readout.
 - **Interacts with**: Semantic sections in `index.html`.
 
 ### Trial phases
@@ -51,10 +71,14 @@ control states, canvas sizing, metrics, task readouts, and chart encoding.
 - **Does**: Aligns the single training action with a terse authoritative mode
   status; no animation or decorative progress is implied while traces are disabled.
 
+### Saved organism status
+- **Does**: Aligns checkpoint selection and loading while keeping pending and
+  loaded identity in a compact monospace status line.
+
 ## Contracts
 
 | Dependent | Expects | Breaking changes |
 |-----------|---------|------------------|
 | Renderer | `#dish-host` has non-zero bounded height and canvas fills it | Host sizing rules |
-| `main.ts` | `.lesion-armed` and connection state classes provide feedback | State class removal |
+| `main.ts` | Connection and pending-control state classes provide feedback | State class removal |
 | HTML | Class names correspond to structural groups | Selector renames |

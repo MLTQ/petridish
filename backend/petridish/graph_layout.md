@@ -16,6 +16,8 @@ memory, and autoregressive language experiments.
 ### `LAYOUTS`
 - **Does**: Registers MNIST, permuted-port associative recall, and reversed-flow
   tiny-language layouts.
+- **Does**: Defines MNIST's 49 patch values as an ordered vector presented through
+  one linear left boundary; patch-grid geometry does not leak into the substrate.
 - **Rationale**: The sequence tasks test memory/autoregression while also
   removing the ordered left-to-right geometry as a hidden shortcut.
 
@@ -23,10 +25,13 @@ memory, and autoregressive language experiments.
 - **Does**: Resolves a task key to one immutable layout and rejects unknown keys.
 
 ### `sequence_layout`
-- **Does**: Validates registered synthetic layouts and constructs a deterministic,
-  vocabulary-sized Tiny Shakespeare layout at runtime.
+- **Does**: Validates registered synthetic layouts, constructs a deterministic,
+  vocabulary-sized Tiny Shakespeare layout, and constructs the fixed 64-input /
+  64-output distributed-code TinyStories layout.
 - **Rationale**: Corpus vocabulary size comes from cached text, so its physical
   ports cannot be hard-coded in the registry.
+- **Rationale**: The token organism deliberately decouples a 2,048-piece lexicon
+  from physical boundary population size.
 
 ## Contracts
 

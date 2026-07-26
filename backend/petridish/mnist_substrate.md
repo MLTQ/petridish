@@ -2,10 +2,9 @@
 
 ## Purpose
 
-Owns the persistent physical population: occupied sites, trainable site
+Owns the persistent physical population: occupied and temporarily stunned sites, trainable site
 genotypes, advertised query/key memory, incoming dendrites, metabolism,
-birth, inherited lineage, cause-classified death, content-aware growth, pruning,
-and lesions.
+birth, inherited lineage, cause-classified death, content-aware growth, and pruning.
 
 ## Components
 
@@ -25,12 +24,18 @@ and lesions.
   query/key/gate EMAs let growth use content-addressing evidence.
 - **Rationale**: Initial density is capped by `max_initial_neurons`, separating
   sparse population cost from physical address-space dimensions.
-- **Does**: Packs vocabulary-sized semantic ports into unique boundary stripes
-  when a single column is shorter than the vocabulary.
+- **Does**: Places every semantic port in one ordered boundary column and rejects
+  undersized fields instead of silently wrapping excess ports into another lane.
+- **Does**: Applies the same linear boundary contract to MNIST's 49 vectorized
+  patch features; image-grid position is semantic input order, not physical layout.
+- **Rationale**: A second port column changes physical distance and connectivity,
+  confounding experiments that are meant to share one linear sensory/output boundary.
 
 ### `GraphDiagnostics` / `graph_diagnostics`
 - **Does**: Caches directed sensory-to-output hop distance and temporal
   reachability until topology changes.
+- **Does**: Retains the bounded output-hop distribution so sequence experiments
+  can distinguish one-token reach from reach accumulated across a context.
 
 ### `GraphSnapshot`
 - **Does**: Detaches dendrite sources, weights, utility, measured forward flow,
@@ -48,12 +53,28 @@ and lesions.
 - **Does**: Retains slow query, key, and emission statistics for connection proposals.
 - **Does**: Measures normalized starvation/overload stress even while lifecycle
   mutation is waiting for its warm-up.
+- **Does**: Converts sustained high traffic into a reversible, non-conducting
+  stunned state; seeded recovery restores cells while repeated episodes accumulate
+  repairable excitotoxic damage.
 - **Rationale**: Indexed slow-state updates use explicit assignment because
   PyTorch advanced indexing returns temporary tensors for in-place operations.
 
 ### `structural_step`
 - **Does**: Independently gates topology mutation and lifecycle turnover, reports
   death causes, and returns every changed edge and genotype site.
+- **Does**: Separates pruning from growth so a prune-only consolidation phase can
+  remove low-utility dendrites without immediately replacing them.
+- **Does**: Ranks matured connection proposals by accumulated evidence and accepts
+  no more than the configured growth budget per structural generation; deferred
+  proposals retain their counters for later cycles.
+- **Does**: Requires both source and target to retain the configured energy reserve,
+  charges construction cost to both endpoints atomically, and records proposals
+  blocked by energy, axon capacity, or the global safety cap.
+- **Rationale**: Rejected proposals retain their evidence. Accepted axons begin at
+  the configured utility, so zero creates a probationary edge that must earn task
+  credit before the existing grace period ends.
+- **Does**: Reports exact grown and pruned edge counts independently from the
+  bounded event list used for visualization.
 - **Rationale**: Topology mutates only between differentiable trials.
 - **Rationale**: A connection requires a free target dendrite and unused source
   axon capacity; both incoming and outgoing maintenance drain energy.
@@ -61,14 +82,18 @@ and lesions.
 ### `_apply_birth`
 - **Does**: Selects an active local parent with axon capacity, copies its genotype
   with configurable mutation noise, and creates one parent-to-child dendrite.
+- **Does**: Accepts an optional cycle-local cap; replacement profiles set it to
+  the number of deaths that just occurred.
 - **Does**: Refuses birth where sampled local occupancy already exceeds the
   configured density ceiling.
 - **Rationale**: A newborn enters an actual signal lineage instead of appearing
   disconnected and immediately starving.
 
-### `_apply_death`
-- **Does**: Removes depleted mature neurons and classifies the dominant pressure
-  as starvation, overload, or maintenance.
+### `_recover_stunned` / `_apply_death`
+- **Does**: Gives refractory cells a seeded recovery chance without deleting their
+  dendrites, then removes mature depleted cells or cells whose repeated excitotoxic
+  episodes crossed the damage threshold.
+- **Does**: Classifies death as starvation, excitotoxicity, or maintenance.
 
 ## Contracts
 
@@ -83,7 +108,6 @@ and lesions.
 
 ## Notes
 
-Input and output roles are environmental anchors during homeostasis, but a
-manual lesion can still remove them. New neurons reuse empty site IDs only after
-all incident dendrites have been removed. Input-role neurons never recruit
+Input and output roles are environmental anchors during homeostasis. New neurons
+reuse empty site IDs only after all incident dendrites have been removed. Input-role neurons never recruit
 incoming dendrites; they are driven only by the environment.

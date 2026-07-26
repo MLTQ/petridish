@@ -8,6 +8,9 @@ from typing import Callable
 import torch
 
 
+STREAM_MODES = ("windowed", "continuous")
+
+
 @dataclass(frozen=True, slots=True)
 class SequenceBatch:
     """Token inputs, aligned targets, and positions included in the loss."""
@@ -32,13 +35,96 @@ class SequenceTask:
     decode: Callable[[list[int]], str] | None = None
     dataset_name: str | None = None
     dataset_characters: int = 0
+    dataset_tokens: int = 0
+    tokenizer_name: str | None = None
     source_url: str | None = None
+    unigram_baseline_accuracy: float | None = None
+    bigram_baseline_accuracy: float | None = None
+    unigram_baseline_loss: float | None = None
+    bigram_baseline_loss: float | None = None
+    training_stream: torch.Tensor | None = None
+    full_training_stream: torch.Tensor | None = None
+    evaluation_stream: torch.Tensor | None = None
+    tokenizer_profile: str | None = None
+    special_token_ids: tuple[int, ...] = ()
+    unknown_token_id: int | None = None
+    validation_unknown_token_rate: float | None = None
+    training_stream_tokens: int = 0
+    full_training_stream_tokens: int = 0
+    training_shard_tokens: int | None = None
 
     def batch(
         self, batch_size: int, generator: torch.Generator, *, evaluation: bool = False
     ) -> SequenceBatch:
         selected = self.evaluation_generator if evaluation else self.generator
         return (selected or self.generator)(batch_size, generator)
+
+    def full_training_batch(
+        self, batch_size: int, generator: torch.Generator
+    ) -> SequenceBatch:
+        """Sample independent contexts from the unsharded training corpus."""
+
+        source = self.full_training_stream
+        if source is None:
+            raise ValueError(f"task {self.key} does not expose its full training corpus")
+        maximum = source.numel() - self.sequence_length - 1
+        if maximum <= 0:
+            raise ValueError("full training corpus is shorter than one context window")
+        starts = torch.randint(0, maximum, (batch_size,), generator=generator)
+        offsets = torch.arange(self.sequence_length + 1)
+        rows = source[starts.unsqueeze(1) + offsets]
+        return SequenceBatch(
+            rows[:, :-1], rows[:, 1:],
+            torch.ones(batch_size, self.sequence_length, dtype=torch.bool),
+        )
+
+    def initial_stream_positions(
+        self, batch_size: int, generator: torch.Generator, *, evaluation: bool = False
+    ) -> torch.Tensor:
+        """Choose deterministic independent starting points for contiguous lanes."""
+
+        source = self._stream(evaluation)
+        return torch.randint(0, source.numel(), (batch_size,), generator=generator)
+
+    def stream_batch(
+        self,
+        positions: torch.Tensor,
+        *,
+        evaluation: bool = False,
+        stream_lengths: torch.Tensor | None = None,
+    ) -> tuple[SequenceBatch, torch.Tensor]:
+        """Read one contiguous window per lane inside its checkpoint-owned domain."""
+
+        source = self._stream(evaluation)
+        starts = positions.detach().to(device="cpu", dtype=torch.long)
+        if stream_lengths is None:
+            lengths = torch.full_like(starts, source.numel())
+        else:
+            lengths = stream_lengths.detach().to(device="cpu", dtype=torch.long)
+            if lengths.shape != starts.shape:
+                raise ValueError("stream lengths must match the lane-position shape")
+            if bool((lengths <= self.sequence_length).any()):
+                raise ValueError("lane stream is shorter than one context window")
+            if bool((lengths > source.numel()).any()):
+                raise ValueError("lane stream exceeds the available token stream")
+        offsets = torch.arange(self.sequence_length + 1)
+        indices = (
+            starts.unsqueeze(1) + offsets.unsqueeze(0)
+        ) % lengths.unsqueeze(1)
+        rows = source[indices]
+        batch = SequenceBatch(
+            rows[:, :-1], rows[:, 1:],
+            torch.ones(rows.shape[0], self.sequence_length, dtype=torch.bool),
+        )
+        return batch, (starts + self.sequence_length) % lengths
+
+    def _stream(self, evaluation: bool) -> torch.Tensor:
+        source = self.evaluation_stream if evaluation else self.training_stream
+        if source is None:
+            raise ValueError(f"task {self.key} does not expose a contiguous token stream")
+        if source.ndim != 1 or source.numel() <= self.sequence_length:
+            raise ValueError("contiguous token stream is shorter than one context window")
+        return source
 
 
 def associative_recall_batch(
@@ -121,6 +207,10 @@ def resolve_sequence_task(task: str | SequenceTask) -> SequenceTask:
         from .corpus_task import load_tiny_shakespeare_task
 
         return load_tiny_shakespeare_task()
+    if task == "tiny_stories":
+        from .token_corpus_task import load_tiny_stories_task
+
+        return load_tiny_stories_task()
     try:
         return TASKS[task]
     except KeyError as error:
@@ -128,6 +218,6 @@ def resolve_sequence_task(task: str | SequenceTask) -> SequenceTask:
 
 
 __all__ = [
-    "SequenceBatch", "SequenceTask", "TASKS", "associative_recall_batch",
-    "resolve_sequence_task",
+    "STREAM_MODES", "SequenceBatch", "SequenceTask", "TASKS",
+    "associative_recall_batch", "resolve_sequence_task",
 ]

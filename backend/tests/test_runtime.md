@@ -16,6 +16,16 @@ throughput.
 - **Does**: Allows interruption during forward, before backward, or before the
   optimizer, while requiring post-optimizer credit/lifecycle bookkeeping to finish.
 
+### Saved-organism tests
+- **Does**: Ensures discovery ignores directories without `latest.pt`.
+- **Does**: Ensures manifest-described 64×64 corpus runs are hidden when their
+  boundary ports would wrap into a second column.
+- **Does**: Ensures the runtime honors the same shared `PETRIDISH_RUN_ROOT` used by
+  the remote laboratory.
+- **Does**: Rejects path traversal instead of accepting browser-provided paths.
+- **Does**: Ensures loading selects the restored experiment, records its source,
+  and pauses both visualization and headless training.
+
 ## Contracts
 
 | Dependent | Expects | Breaking changes |

@@ -36,6 +36,9 @@ class StructuralUpdate:
     births: int
     deaths: int
     death_causes: dict[str, int]
+    recoveries: int = 0
+    grown_edges: int = 0
+    pruned_edges: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +49,7 @@ class GraphDiagnostics:
     median_output_hops: float | None
     reachable_outputs: int
     temporally_reachable_outputs: int
+    output_hops: tuple[int, ...]
 
 
 class SpatialSubstrate(nn.Module):
@@ -114,6 +118,10 @@ class SpatialSubstrate(nn.Module):
         self.register_buffer("stimulation_ema", torch.zeros(site_count))
         self.register_buffer("load_ema", torch.zeros(site_count))
         self.register_buffer("homeostatic_stress", torch.zeros(site_count))
+        self.register_buffer("stunned", torch.zeros(site_count, dtype=torch.bool))
+        self.register_buffer("stun_generations", torch.zeros(site_count, dtype=torch.long))
+        self.register_buffer("stun_episodes", torch.zeros(site_count, dtype=torch.long))
+        self.register_buffer("excitotoxic_damage", torch.zeros(site_count))
         self.register_buffer("neuron_credit", torch.zeros(site_count))
         self.register_buffer("neuron_utility", torch.zeros(site_count))
         self.register_buffer("neuron_age", torch.zeros(site_count, dtype=torch.long))
@@ -132,25 +140,22 @@ class SpatialSubstrate(nn.Module):
         self.register_buffer("emission_ema", torch.zeros(site_count))
         self.register_buffer("candidate_source", torch.full((site_count, config.candidate_slots), -1, dtype=torch.long))
         self.register_buffer("candidate_counter", torch.zeros(site_count, config.candidate_slots))
+        self.register_buffer("last_growth_proposals", torch.zeros((), dtype=torch.long))
+        self.register_buffer("last_growth_energy_blocked", torch.zeros((), dtype=torch.long))
+        self.register_buffer("last_growth_capacity_blocked", torch.zeros((), dtype=torch.long))
+        self.register_buffer("last_growth_budget_deferred", torch.zeros((), dtype=torch.long))
+        self.register_buffer("last_growth_energy_spent", torch.zeros(()))
+        self.register_buffer("cumulative_growth_energy_spent", torch.zeros(()))
         self.register_buffer("probe_source", probe_source)
         self.register_buffer("probe_kernel", probe_kernel)
         self.synapse_weight = nn.Parameter(initial_weight)
         self.genotype = nn.Parameter(initial_genotype)
         self.generation = 0
+        self._lifecycle_generator = torch.Generator().manual_seed(seed + 97_531)
         self._diagnostic_cache: GraphDiagnostics | None = None
 
     def _input_sites(self) -> torch.Tensor:
-        cfg = self.config
-        if self.input_count == 49:
-            rows = torch.linspace(7, cfg.height - 8, 7).round().long()
-            sites = [
-                int(rows[row]) * cfg.width
-                + (1 + column if self.layout.input_side == "left" else cfg.width - 2 - column)
-                for row in range(7)
-                for column in range(7)
-            ]
-        else:
-            sites = self._boundary_sites(self.input_count, self.layout.input_side)
+        sites = self._boundary_sites(self.input_count, self.layout.input_side)
         order = torch.tensor(self.layout.input_position_order, dtype=torch.long)
         return torch.tensor(sites, dtype=torch.long)[order]
 
@@ -164,20 +169,20 @@ class SpatialSubstrate(nn.Module):
         return base[order]
 
     def _boundary_sites(self, count: int, side: str) -> list[int]:
-        """Pack unique semantic ports into a boundary stripe on small fields."""
+        """Place semantic ports in exactly one ordered boundary column."""
 
         cfg = self.config
         usable_rows = cfg.height - 2
-        stripe_width = math.ceil(count / usable_rows)
-        if stripe_width * 2 > cfg.width - 2:
+        if count > usable_rows:
             raise ValueError(
-                f"{cfg.width}×{cfg.height} field cannot fit {count} input/output ports"
+                f"{cfg.width}×{cfg.height} field has only {usable_rows} usable boundary "
+                f"rows for {count} ports; increase field height to at least {count + 2} "
+                "because boundary ports may not wrap into another column"
             )
         sites: list[int] = []
         for index in range(count):
-            lane, row_offset = divmod(index, usable_rows)
-            row = row_offset + 1
-            column = 1 + lane if side == "left" else cfg.width - 2 - lane
+            row = index + 1
+            column = 1 if side == "left" else cfg.width - 2
             sites.append(row * cfg.width + column)
         return sites
 
@@ -248,6 +253,15 @@ class SpatialSubstrate(nn.Module):
         target, slot = self.active_edge_mask.nonzero(as_tuple=True)
         return target, slot, self.dendrite_source[target, slot]
 
+    def conducting_edge_list(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return physical edges whose source and target are currently responsive."""
+
+        mask = self.active_edge_mask
+        safe = self.dendrite_source.clamp_min(0)
+        mask = mask & ~self.stunned.unsqueeze(1) & ~self.stunned[safe]
+        target, slot = mask.nonzero(as_tuple=True)
+        return target, slot, self.dendrite_source[target, slot]
+
     def graph_snapshot(self) -> GraphSnapshot:
         return GraphSnapshot(
             self.dendrite_source.detach().clone(),
@@ -297,6 +311,7 @@ class SpatialSubstrate(nn.Module):
             median,
             len(ordered),
             sum(value <= self.config.message_steps for value in ordered),
+            tuple(ordered),
         )
         return self._diagnostic_cache
 
@@ -315,7 +330,7 @@ class SpatialSubstrate(nn.Module):
         reward: float,
         *,
         homeostasis_active: bool = True,
-    ) -> None:
+    ) -> list[dict[str, Any]]:
         """Update slow metabolic and task statistics after one differentiable trial."""
 
         cfg = self.config
@@ -366,12 +381,12 @@ class SpatialSubstrate(nn.Module):
             )
             self.edge_utility.masked_fill_(~active, 0)
 
+        events: list[dict[str, Any]] = []
         if homeostasis_active:
             signal = self.stimulation_ema[sites]
             traffic = self.load_ema[sites]
             healthy = (signal >= cfg.target_stimulation_min) & (traffic <= cfg.target_stimulation_max)
             starvation = (cfg.target_stimulation_min - signal).clamp_min(0) * cfg.starvation_cost
-            overload = (traffic - cfg.target_stimulation_max).clamp_min(0) * cfg.overload_cost
             incoming = self.active_edge_mask.sum(dim=1).float()
             _, _, sources = self.edge_list()
             outgoing = torch.bincount(sources, minlength=cfg.site_count).float()
@@ -381,32 +396,67 @@ class SpatialSubstrate(nn.Module):
                 healthy.float() * cfg.energy_recovery
                 + task_bonus
                 - starvation
-                - overload
                 - maintenance
             )
             self.energy[sites] = (self.energy[sites] + delta).clamp(0, 1)
+            responsive = ~self.stunned[sites]
+            newly_stunned = (
+                responsive
+                & ~self.anchor_mask[sites]
+                & (traffic >= cfg.stun_load_threshold)
+                & bool(cfg.stun_enabled)
+            )
+            stunned_sites = sites[newly_stunned]
+            if stunned_sites.numel():
+                severity = (
+                    traffic[newly_stunned] / max(cfg.stun_load_threshold, 1e-6)
+                ).clamp(1, 4)
+                self.stunned[stunned_sites] = True
+                self.stun_generations[stunned_sites] = cfg.stun_min_generations
+                self.stun_episodes[stunned_sites] += 1
+                self.excitotoxic_damage[stunned_sites] += (
+                    cfg.excitotoxic_damage_per_stun * cfg.overload_cost * severity
+                )
+                for site in stunned_sites[:160].tolist():
+                    events.append(
+                        {"type": "stunned", "source": site, "destination": site}
+                    )
+            recovering_damage = self.occupied & ~self.stunned
+            self.excitotoxic_damage[recovering_damage] = (
+                self.excitotoxic_damage[recovering_damage]
+                - cfg.excitotoxic_damage_recovery
+            ).clamp_min(0)
         self.energy[self.anchor_mask] = 1
         self.neuron_age[self.occupied] += 1
         self.edge_age[self.active_edge_mask] += 1
         self.synapse_weight.clamp_(-cfg.max_weight, cfg.max_weight)
         self.synapse_weight.masked_fill_(~self.active_edge_mask, 0)
+        return events
 
     @torch.no_grad()
     def structural_step(
-        self, *, apply_lifecycle: bool = True, apply_topology: bool = True
+        self, *, apply_lifecycle: bool = True, apply_topology: bool = True,
+        allow_growth: bool = True,
     ) -> StructuralUpdate:
-        """Run independently gated lifecycle and topology mutations."""
+        """Run independently gated lifecycle, pruning, and growth mutations."""
 
         self.generation += 1
         cfg = self.config
         events: list[dict[str, Any]] = []
         changed = torch.zeros_like(self.dendrite_source, dtype=torch.bool)
         changed_sites = torch.zeros_like(self.occupied)
+        self.last_growth_proposals.zero_()
+        self.last_growth_energy_blocked.zero_()
+        self.last_growth_capacity_blocked.zero_()
+        self.last_growth_budget_deferred.zero_()
+        self.last_growth_energy_spent.zero_()
 
         invalid = (self.dendrite_source >= 0) & ~self.active_edge_mask
         prune_mask = invalid.clone()
         if apply_topology:
             pruneable = self.active_edge_mask & (self.edge_age >= cfg.edge_grace_trials)
+            safe_sources = self.dendrite_source.clamp_min(0)
+            pruneable &= ~self.stunned.unsqueeze(1) & ~self.stunned[safe_sources]
             pruneable &= self.edge_utility < cfg.prune_utility
             candidates = pruneable.nonzero(as_tuple=False)
             if candidates.shape[0] > cfg.max_pruned_per_generation:
@@ -420,9 +470,11 @@ class SpatialSubstrate(nn.Module):
             source = int(self.dendrite_source[target, slot])
             if source >= 0:
                 events.append({"type": "pruned", "source": source, "destination": target})
+        pruned_edges = int(prune_mask.sum())
         self._clear_edges(prune_mask)
         changed |= prune_mask
 
+        recovered_sites = self._recover_stunned(events) if apply_lifecycle else []
         dead_sites, death_causes = (
             self._apply_death(events)
             if apply_lifecycle
@@ -432,8 +484,9 @@ class SpatialSubstrate(nn.Module):
         dead_edges = (self.dendrite_source >= 0) & ~self.active_edge_mask
         self._clear_edges(dead_edges)
         changed |= dead_edges
+        birth_limit = int(dead_sites.numel()) if cfg.births_replace_deaths else None
         born_sites, birth_edges = (
-            self._apply_birth(events)
+            self._apply_birth(events, limit=birth_limit)
             if apply_lifecycle
             else (
                 torch.empty(0, dtype=torch.long, device=self.occupied.device),
@@ -442,8 +495,13 @@ class SpatialSubstrate(nn.Module):
         )
         changed_sites[born_sites] = True
         changed |= birth_edges
-        if apply_topology:
-            changed |= self._discover_and_grow(events)
+        growth_edges = (
+            self._discover_and_grow(events)
+            if apply_topology and allow_growth
+            else torch.zeros_like(self.dendrite_source, dtype=torch.bool)
+        )
+        changed |= growth_edges
+        grown_edges = int(birth_edges.sum()) + int(growth_edges.sum())
         self.roles[:, 0] = self.occupied.float()
         self._diagnostic_cache = None
         return StructuralUpdate(
@@ -453,7 +511,30 @@ class SpatialSubstrate(nn.Module):
             int(born_sites.numel()),
             int(dead_sites.numel()),
             death_causes,
+            len(recovered_sites),
+            grown_edges,
+            pruned_edges,
         )
+
+    @torch.no_grad()
+    def _recover_stunned(self, events: list[dict[str, Any]]) -> list[int]:
+        """Give stunned cells a seeded chance to resume once their refractory time ends."""
+
+        self.stun_generations[self.stunned] -= 1
+        eligible = self.stunned & (self.stun_generations <= 0) & self.occupied
+        sites = eligible.nonzero(as_tuple=False).squeeze(1)
+        if not sites.numel():
+            return []
+        draws = torch.rand(sites.numel(), generator=self._lifecycle_generator).to(
+            self.occupied.device
+        )
+        recovered = sites[draws < self.config.stun_recovery_probability]
+        self.stunned[recovered] = False
+        self.stun_generations[recovered] = 0
+        recovered_list = recovered.tolist()
+        for site in recovered_list[:160]:
+            events.append({"type": "recovered", "source": site, "destination": site})
+        return recovered_list
 
     @torch.no_grad()
     def _clear_edges(self, mask: torch.Tensor) -> None:
@@ -470,17 +551,28 @@ class SpatialSubstrate(nn.Module):
         cfg = self.config
         eligible = self.occupied & ~self.anchor_mask
         eligible &= self.neuron_age >= cfg.juvenile_trials
-        eligible &= self.energy <= cfg.death_energy
+        depleted = self.energy <= cfg.death_energy
+        excitotoxic = self.excitotoxic_damage >= cfg.excitotoxic_death_threshold
+        eligible &= depleted | excitotoxic
         sites = eligible.nonzero(as_tuple=False).squeeze(1)
         if sites.numel() > cfg.max_deaths_per_generation:
-            sites = sites[torch.topk(self.energy[sites], cfg.max_deaths_per_generation, largest=False).indices]
+            danger = (
+                1 - self.energy[sites]
+                + self.excitotoxic_damage[sites]
+                / max(cfg.excitotoxic_death_threshold, 1e-6)
+            )
+            sites = sites[
+                torch.topk(danger, cfg.max_deaths_per_generation, largest=True).indices
+            ]
         if not sites.numel():
             return sites, {}
         starvation = (cfg.target_stimulation_min - self.stimulation_ema[sites]).clamp_min(0)
-        overload = (self.load_ema[sites] - cfg.target_stimulation_max).clamp_min(0)
+        overload = (
+            self.excitotoxic_damage[sites] / max(cfg.excitotoxic_death_threshold, 1e-6)
+        ).clamp_min(0)
         maintenance = torch.full_like(starvation, cfg.maintenance_cost)
         cause_index = torch.stack((starvation, overload, maintenance), dim=1).argmax(dim=1)
-        cause_names = ("starvation", "overload", "maintenance")
+        cause_names = ("starvation", "excitotoxicity", "maintenance")
         death_causes = {
             name: int((cause_index == index).sum())
             for index, name in enumerate(cause_names)
@@ -490,6 +582,10 @@ class SpatialSubstrate(nn.Module):
         self.stimulation_ema[sites] = 0
         self.load_ema[sites] = 0
         self.homeostatic_stress[sites] = 0
+        self.stunned[sites] = False
+        self.stun_generations[sites] = 0
+        self.stun_episodes[sites] = 0
+        self.excitotoxic_damage[sites] = 0
         self.neuron_credit[sites] = 0
         self.neuron_utility[sites] = 0
         self.query_ema[sites] = 0
@@ -527,7 +623,9 @@ class SpatialSubstrate(nn.Module):
             + 0.15 * compatibility * active_signal
         )
         evidence = source_signal * self.probe_kernel.unsqueeze(0)
-        evidence = evidence.masked_fill((self.probe_source < 0) | ~self.occupied[safe], -1)
+        evidence = evidence.masked_fill(
+            (self.probe_source < 0) | ~self.occupied[safe] | self.stunned[safe], -1
+        )
         if require_axon_capacity:
             _, _, existing_sources = self.edge_list()
             outgoing = torch.bincount(
@@ -541,7 +639,7 @@ class SpatialSubstrate(nn.Module):
         return best_source, best_evidence
 
     def _apply_birth(
-        self, events: list[dict[str, Any]]
+        self, events: list[dict[str, Any]], *, limit: int | None = None
     ) -> tuple[torch.Tensor, torch.Tensor]:
         cfg = self.config
         changed = torch.zeros_like(self.dendrite_source, dtype=torch.bool)
@@ -555,7 +653,10 @@ class SpatialSubstrate(nn.Module):
         eligible = ~self.occupied & ~self.anchor_mask & (evidence >= cfg.birth_signal)
         eligible &= local_density <= cfg.birth_local_density_max
         candidates = eligible.nonzero(as_tuple=False).squeeze(1)
-        if not candidates.numel() or cfg.births_per_generation <= 0:
+        budget = cfg.births_per_generation
+        if limit is not None:
+            budget = min(budget, max(0, limit))
+        if not candidates.numel() or budget <= 0:
             return candidates[:0], changed
         candidates = candidates[torch.argsort(evidence[candidates], descending=True)]
         _, _, existing_sources = self.edge_list()
@@ -571,7 +672,7 @@ class SpatialSubstrate(nn.Module):
             accepted_sites.append(site)
             accepted_parents.append(parent)
             outgoing[parent] += 1
-            if len(accepted_sites) >= cfg.births_per_generation:
+            if len(accepted_sites) >= budget:
                 break
         if not accepted_sites:
             return candidates[:0], changed
@@ -583,6 +684,10 @@ class SpatialSubstrate(nn.Module):
         self.stimulation_ema[sites] = 0
         self.load_ema[sites] = 0
         self.homeostatic_stress[sites] = 0
+        self.stunned[sites] = False
+        self.stun_generations[sites] = 0
+        self.stun_episodes[sites] = 0
+        self.excitotoxic_damage[sites] = 0
         self.neuron_credit[sites] = 0
         self.neuron_utility[sites] = 0
         self.query_ema[sites] = 0
@@ -594,7 +699,11 @@ class SpatialSubstrate(nn.Module):
         self.lineage_depth[sites] = self.lineage_depth[parents] + 1
         self.genotype[sites] = (
             self.genotype[parents]
-            + torch.randn_like(self.genotype[sites]) * cfg.inheritance_noise
+            + torch.randn(
+                self.genotype[sites].shape,
+                generator=self._lifecycle_generator,
+                dtype=self.genotype.dtype,
+            ).to(self.genotype.device) * cfg.inheritance_noise
         )
         birth_slot = torch.zeros_like(sites)
         self.dendrite_source[sites, birth_slot] = parents
@@ -619,7 +728,7 @@ class SpatialSubstrate(nn.Module):
         self.candidate_counter.mul_(cfg.candidate_decay)
         best_source, evidence = self._best_local_source()
         free = self.dendrite_source < 0
-        receptive = self.occupied & (self.roles[:, 1] == 0)
+        receptive = self.occupied & ~self.stunned & (self.roles[:, 1] == 0)
         receptive &= free.any(dim=1) & (evidence >= cfg.emission_threshold)
         targets = receptive.nonzero(as_tuple=False).squeeze(1)
         if not targets.numel():
@@ -637,28 +746,78 @@ class SpatialSubstrate(nn.Module):
         ready = self.candidate_counter[targets, candidate_slot] >= cfg.candidate_threshold
         ready_targets = targets[ready]
         ready_sources = sources[ready]
+        ready_slots = candidate_slot[ready]
         if not ready_targets.numel():
             return changed
+        self.last_growth_proposals.fill_(ready_targets.numel())
+        budget = max(0, cfg.max_grown_per_generation)
+        if budget == 0:
+            self.last_growth_budget_deferred.fill_(ready_targets.numel())
+            return changed
+        strength = self.candidate_counter[ready_targets, ready_slots]
+        order = torch.argsort(strength, descending=True)
+        ready_targets = ready_targets[order]
+        ready_sources = ready_sources[order]
         _, _, existing_sources = self.edge_list()
         outgoing = torch.bincount(existing_sources, minlength=cfg.site_count).cpu().tolist()
-        accepted: list[bool] = []
-        for source in ready_sources.cpu().tolist():
+        remaining_energy = self.energy.detach().cpu().tolist()
+        construction_cost = max(0.0, float(cfg.axon_growth_cost))
+        energy_reserve = max(0.0, float(cfg.axon_growth_energy_reserve))
+        accepted: list[int] = []
+        targets_cpu = ready_targets.cpu().tolist()
+        sources_cpu = ready_sources.cpu().tolist()
+        for index, (target, source) in enumerate(zip(targets_cpu, sources_cpu, strict=True)):
             has_capacity = outgoing[source] < cfg.axon_slots
-            accepted.append(has_capacity)
-            if has_capacity:
-                outgoing[source] += 1
-        accepted_mask = torch.tensor(accepted, device=ready_targets.device, dtype=torch.bool)
-        ready_targets = ready_targets[accepted_mask]
-        ready_sources = ready_sources[accepted_mask]
-        if not ready_targets.numel():
+            if not has_capacity:
+                self.last_growth_capacity_blocked.add_(1)
+                continue
+            charges: dict[int, float] = {source: construction_cost}
+            charges[target] = charges.get(target, 0.0) + construction_cost
+            can_afford = all(
+                remaining_energy[site] - charge >= energy_reserve
+                for site, charge in charges.items()
+            )
+            if not can_afford:
+                self.last_growth_energy_blocked.add_(1)
+                continue
+            accepted.append(index)
+            outgoing[source] += 1
+            for site, charge in charges.items():
+                remaining_energy[site] -= charge
+            if len(accepted) >= budget:
+                self.last_growth_budget_deferred.fill_(
+                    len(targets_cpu) - index - 1
+                )
+                break
+        if not accepted:
             return changed
+        accepted_indices = torch.tensor(
+            accepted, device=ready_targets.device, dtype=torch.long
+        )
+        ready_targets = ready_targets[accepted_indices]
+        ready_sources = ready_sources[accepted_indices]
+        charged_sites = torch.unique(torch.cat((ready_targets, ready_sources)))
+        charged_energy = torch.tensor(
+            [remaining_energy[site] for site in charged_sites.cpu().tolist()],
+            device=self.energy.device,
+            dtype=self.energy.dtype,
+        )
+        self.energy[charged_sites] = charged_energy
+        energy_spent = construction_cost * 2 * len(accepted)
+        self.last_growth_energy_spent.fill_(energy_spent)
+        self.cumulative_growth_energy_spent.add_(energy_spent)
         free_slot = free[ready_targets].float().argmax(dim=1)
         self.dendrite_source[ready_targets, free_slot] = ready_sources
-        self.synapse_weight[ready_targets, free_slot] = cfg.initial_weight_scale * torch.sign(
-            torch.randn_like(ready_targets, dtype=self.synapse_weight.dtype) + 1e-4
+        growth_sign = torch.randn(
+            ready_targets.shape,
+            generator=self._lifecycle_generator,
+            dtype=self.synapse_weight.dtype,
+        ).to(self.synapse_weight.device)
+        self.synapse_weight[ready_targets, free_slot] = (
+            cfg.initial_weight_scale * torch.sign(growth_sign + 1e-4)
         )
         self.edge_age[ready_targets, free_slot] = 0
-        self.edge_utility[ready_targets, free_slot] = 0.04
+        self.edge_utility[ready_targets, free_slot] = cfg.new_axon_initial_utility
         changed[ready_targets, free_slot] = True
         for target, source in zip(ready_targets[:160].tolist(), ready_sources[:160].tolist(), strict=True):
             events.append({"type": "grown", "source": source, "destination": target})

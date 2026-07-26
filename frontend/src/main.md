@@ -2,8 +2,9 @@
 
 ## Purpose
 
-Composes transport, renderer, chart, lifecycle controls, lesioning, task previews,
-interactive corpus generation, metrics, and cell inspection for every organism.
+Composes transport, renderer, charts, laboratory monitoring, lifecycle controls,
+task previews, interactive corpus generation, metrics, and cell
+inspection for every organism.
 
 ## Components
 
@@ -15,6 +16,10 @@ interactive corpus generation, metrics, and cell inspection for every organism.
   pending, preventing repeated clicks from queuing contradictory commands.
 - **Does**: Clears pending controls and revision history on reconnect so a
   restarted server can establish a fresh authoritative stream.
+- **Does**: Submits saved-organism selections as pending operations until the
+  backend confirms the loaded checkpoint identity.
+- **Does**: Starts the independent `LaboratoryView`; run polling never blocks or
+  mutates the high-frequency organism WebSocket.
 
 ### `receiveSnapshot`
 - **Does**: Applies one authoritative MNIST frame, clears transient loading
@@ -44,11 +49,15 @@ interactive corpus generation, metrics, and cell inspection for every organism.
 
 ### `updateSequenceTask`
 - **Does**: Renders a bounded token window around the active context position,
-  corpus metadata, perplexity, and sequence accuracy.
+  corpus/tokenizer metadata, perplexity, and sequence accuracy.
 - **Does**: For corpus tasks, keeps prompt editing local while focused and shows
   the authoritative generated suffix plus next greedy-token diagnostic.
 - **Rationale**: Whitespace tokens receive explicit visible labels so newlines
   and spaces cannot masquerade as missing data.
+- **Does**: Makes leading-space wordpieces explicit and reports measured energy,
+  stunned population, cumulative damage, and excitotoxic deaths.
+- **Does**: Reports cumulative cell and edge turnover separately and distinguishes
+  output reach within one token, one persistent context, and the complete graph.
 - **Does**: Exposes headless training only for sequence organisms; stopping it asks
   the backend to rebuild a current trace before rendering resumes.
 - **Rationale**: Mode switches remain pending and disable the action until the
@@ -83,6 +92,12 @@ interactive corpus generation, metrics, and cell inspection for every organism.
 - **Does**: Maps backend-provided discrete choices to slider indices while
   sending the selected scientific value, including power-of-two field sizes.
 
+### `updateSavedOrganisms`
+- **Does**: Reconciles the backend checkpoint catalog into a native selector,
+  reports pending/loaded state, and disables loading when no checkpoints exist.
+- **Rationale**: The browser sends an opaque checkpoint identifier; local paths
+  and PyTorch deserialization remain backend-only concerns.
+
 ## Contracts
 
 | Dependent | Expects | Breaking changes |
@@ -95,8 +110,7 @@ interactive corpus generation, metrics, and cell inspection for every organism.
 
 ## Notes
 
-Lesion drag commands are throttled to prevent pointer sampling rate from flooding
-the scientific runtime.
+Dish pointer input is inspection-only; the lesion recovery workflow has been removed.
 - Experiment selection switches among persistent MNIST, associative-recall, and
   language organisms and resets only viewer-local chart/configuration state.
 - Task rendering is discriminated: MNIST keeps its external image preview and

@@ -19,6 +19,128 @@
     </div>
   </header>
 
+  <section class="laboratory" aria-labelledby="laboratory-title">
+    <div class="laboratory-heading">
+      <div>
+        <span class="eyebrow">remote experiment control</span>
+        <h2 id="laboratory-title">Two-GPU laboratory</h2>
+      </div>
+      <div class="laboratory-actions">
+        <output id="laboratory-status" role="status">connecting</output>
+        <button id="laboratory-refresh" type="button">Refresh</button>
+      </div>
+    </div>
+    <div id="laboratory-gpus" class="gpu-lanes" aria-label="GPU workers"></div>
+    <div class="laboratory-grid">
+      <section aria-labelledby="runs-title">
+        <div class="section-heading compact">
+          <div>
+            <span class="eyebrow">measured runs</span>
+            <h2 id="runs-title">Experiments</h2>
+          </div>
+        </div>
+        <div class="run-table-wrap">
+          <table class="run-table">
+            <thead><tr><th>Compare</th><th>Run</th><th>Task</th><th>Cell</th><th>GPU</th><th>Update</th><th>Train loss</th><th>Train acc</th><th>Held loss</th><th>Held acc</th><th>tokens/s</th><th>Lineage / phase</th><th>State</th></tr></thead>
+            <tbody id="laboratory-runs"></tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="comparison-title">
+        <div class="section-heading compact">
+          <div>
+            <span class="eyebrow">selected histories</span>
+            <h2 id="comparison-title">Rolling loss</h2>
+          </div>
+        </div>
+        <svg id="laboratory-chart" viewBox="0 0 720 190" role="img" aria-label="Selected experiment rolling loss by optimizer update"></svg>
+        <div id="laboratory-chart-legend" class="laboratory-chart-legend"></div>
+        <div class="run-table-wrap">
+          <table class="run-table" aria-label="Selected experiment scientific diagnostics">
+            <thead><tr><th>Run</th><th>Population / graph</th><th>Output reach</th><th>Lifecycle</th><th>Edge turnover</th><th>Position accuracy</th><th>Generation</th></tr></thead>
+            <tbody id="laboratory-diagnostics"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <section class="benchmark-section" aria-labelledby="benchmark-title">
+      <div class="section-heading compact benchmark-heading">
+        <div>
+          <span class="eyebrow">controlled stepping stones</span>
+        <h2 id="benchmark-title">Stepping-stone learning controls</h2>
+        </div>
+        <output id="benchmark-summary">no persisted benchmark artifacts</output>
+      </div>
+      <div class="benchmark-grid">
+        <div class="run-table-wrap">
+          <table class="run-table">
+            <thead><tr><th>Artifact</th><th>Intervention</th><th>Cell</th><th>Seed</th><th>Updates</th><th>Pairs / ticks</th><th>Peak held out</th><th>Final held out</th><th>Final by slot / position</th><th>Presented values</th><th>Topology / routing</th><th>Owner addresses</th><th>Peak GPU</th><th>Time</th><th>State</th></tr></thead>
+            <tbody id="laboratory-benchmarks"></tbody>
+          </table>
+        </div>
+        <div>
+          <svg id="benchmark-chart" viewBox="0 0 720 190" role="img" aria-label="Held-out stepping-stone accuracy by optimizer update"></svg>
+          <div id="benchmark-chart-legend" class="laboratory-chart-legend"></div>
+          <div class="benchmark-subchart-heading" hidden>
+            <span>Topology retained</span>
+            <small>solid cells · dashed edges · relative to unlesioned base</small>
+          </div>
+          <svg id="benchmark-topology-chart" hidden viewBox="0 0 720 160" role="img" aria-label="Historical living-cell and active-edge recovery results"></svg>
+        </div>
+      </div>
+    </section>
+    <details class="launch-panel">
+      <summary>Launch controlled experiment</summary>
+      <form id="laboratory-launch-form" class="laboratory-control-form">
+        <label>Run ID <input id="lab-run-id" name="runId" pattern="[a-z0-9][a-z0-9-]{0,62}" value="attention-pilot" required></label>
+        <label>GPU <select id="lab-gpu" name="gpuUuid" required></select></label>
+        <label>Task <select id="lab-task" name="task" required></select></label>
+        <label>Cell architecture <select id="lab-architecture" name="architecture" required></select></label>
+        <label>Batch <input id="lab-batch" name="batchSize" type="number" min="1" max="256" value="16" required></label>
+        <label>TinyStories tokenizer <select id="lab-tokenizer-profile" name="tokenizerProfile"><option value="byte" selected>UTF-8 bytes (complete)</option><option value="wordpiece">wordpieces (may contain &lt;unk&gt;)</option></select></label>
+        <label>Token vocabulary <select id="lab-vocabulary-size" name="vocabularySize"><option value="64">64</option><option value="128">128</option><option value="256" selected>256</option><option value="512">512</option><option value="1024">1,024</option><option value="2048">2,048</option></select></label>
+        <label>Experience stream <select id="lab-stream-mode" name="streamMode"><option value="continuous" selected>continuous organism</option><option value="windowed">cold-window control</option></select></label>
+        <label>Electrical retention <input id="lab-state-retention" name="stateRetention" type="number" min="0" max="1" step="0.05" value="0.9" required></label>
+        <label>Persistent state lanes <input id="lab-state-lanes" name="stateLanes" type="number" min="1" max="512" step="1" value="1" required></label>
+        <label>Microticks / token <select id="lab-message-steps" name="messageSteps"><option value="2" selected>2</option><option value="4">4</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="16">16</option></select></label>
+        <label>Broadcast gain <input id="lab-broadcast-gain" name="broadcastGain" type="number" min="0" max="2" step="0.05" value="0.3" required></label>
+        <label>Updates <input id="lab-updates" name="updates" type="number" min="1" value="1000" required></label>
+        <label>Seed <input id="lab-seed" name="seed" type="number" value="1" required></label>
+        <label>Learning-rate scale <input id="lab-learning-rate-scale" name="learningRateScale" type="number" min="0.01" max="1" step="0.05" value="1" required></label>
+        <label>AMP <select id="lab-amp" name="amp"><option value="bfloat16">bfloat16</option><option value="off">off</option></select></label>
+        <label>Lifecycle <select id="lab-lifecycle-profile" name="lifecycleProfile"><option value="off">off</option><option value="recovery_only">recovery only</option><option value="baseline">baseline</option><option value="balanced">balanced</option><option value="replacement">replacement</option></select></label>
+        <label>Topology <select id="lab-structure" name="topologyProfile"><option value="adaptive">adaptive prune + grow</option><option value="prune_only">prune only</option><option value="fixed">fixed</option></select></label>
+        <button id="lab-launch" class="primary" type="submit">Launch</button>
+        <output id="lab-launch-status" role="status"></output>
+      </form>
+    </details>
+    <details class="launch-panel">
+      <summary>Continue persistent organism</summary>
+      <form id="laboratory-continue-form" class="laboratory-control-form">
+        <label>Organism run <select id="lab-continue-run" name="runId" required></select></label>
+        <label>Counterfactual branch ID <input id="lab-continue-fork-run" name="forkRunId" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="optional exact-checkpoint fork"></label>
+        <label>Experimental role <select id="lab-continue-phase-role" name="phaseRole"><option value="canonical" selected>canonical living continuation</option><option value="counterfactual">counterfactual measurement; never merged</option></select></label>
+        <label>GPU <select id="lab-continue-gpu" name="gpuUuid" required></select></label>
+        <label>Additional updates <input name="additionalUpdates" type="number" min="1" value="1000" required></label>
+        <label>Experience curriculum <select id="lab-continue-training-shard" name="trainingShardTokens"><option value="preserve" selected>preserve current stream</option><option value="0">full training stream</option><option value="128">repeat 128-token shard</option><option value="512">repeat 512-token shard</option><option value="1024">repeat 1,024-token shard</option><option value="2048">repeat 2,048-token shard</option><option value="4096">repeat 4,096-token shard</option><option value="8192">repeat 8,192-token shard</option><option value="16384">repeat 16,384-token shard</option><option value="32768">repeat 32,768-token shard</option><option value="131072">repeat 131,072-token shard</option></select></label>
+        <label><input id="lab-continue-expand-existing-domains" name="expandExistingLaneDomains" type="checkbox"> Expand carried streams in place; preserve their state and next-token cursor</label>
+        <label>Persistent experience lanes <input id="lab-continue-state-lanes" name="stateLanes" type="number" min="1" max="512" step="1" placeholder="blank preserves current"></label>
+        <label>Gradient clip ceiling <input id="lab-continue-gradient-clip" name="gradientClip" type="number" min="0.01" max="100" step="0.1" placeholder="blank preserves current"></label>
+        <label>Growth budget / structural generation <input id="lab-continue-growth-budget" name="maxGrownPerGeneration" type="number" min="0" max="4096" step="1" placeholder="blank preserves current"></label>
+        <label>Axon construction cost / endpoint <input id="lab-continue-axon-cost" name="axonGrowthCost" type="number" min="0" max="1" step="0.01" placeholder="blank preserves current"></label>
+        <label>Post-growth energy reserve <input id="lab-continue-axon-reserve" name="axonGrowthEnergyReserve" type="number" min="0" max="1" step="0.01" placeholder="blank preserves current"></label>
+        <label>New-axon starting utility <input id="lab-continue-axon-utility" name="newAxonInitialUtility" type="number" min="0" max="0.1" step="0.005" placeholder="blank preserves current"></label>
+        <label>Disposable cold-gradient training <input id="lab-continue-random-offset-auxiliary" name="randomOffsetAuxiliaryWeight" type="number" min="0" max="0" value="0" disabled></label>
+        <label>Cold-context domain <select id="lab-continue-random-offset-scope" name="randomOffsetAuxiliaryScope" disabled><option value="preserve" selected>read-only audits only</option></select></label>
+        <label>Next topology phase <select id="lab-continue-structure" name="topologyProfile"><option value="prune_only" selected>prune only</option><option value="adaptive">adaptive prune + grow</option><option value="fixed">fixed control</option></select></label>
+        <label>Next lifecycle phase <select id="lab-continue-lifecycle-profile" name="lifecycleProfile"><option value="off" selected>off</option><option value="recovery_only">recovery only · no turnover</option><option value="baseline">baseline</option><option value="balanced">balanced</option><option value="replacement">replacement</option></select></label>
+        <label>Phase label <input name="phaseName" maxlength="120" placeholder="adaptive topology"></label>
+        <button id="lab-continue" class="primary" type="submit">Continue same organism</button>
+        <output id="lab-continue-status" role="status">Same organism: checkpoint state, connectome, weights, cells, optimizer, stream cursor, and electrical memory are retained. State-ablation measurements use disposable evaluation copies.</output>
+      </form>
+    </details>
+  </section>
+
   <main>
     <div class="visual-column">
       <section class="dish-panel" aria-label="Live neural cellular field">
@@ -35,6 +157,7 @@
             <option value="associative_recall">Associative recall</option>
             <option value="tiny_language">Tiny language model</option>
             <option value="tiny_shakespeare">Tiny Shakespeare corpus</option>
+            <option value="tiny_stories">Token cellular language organism</option>
           </select>
         </label>
         <label>
@@ -52,6 +175,8 @@
             <option value="stress">homeostatic stress</option>
             <option value="age">neuron age</option>
             <option value="lineage">lineage depth</option>
+            <option value="stunned">stunned state</option>
+            <option value="excitotoxic_damage">cumulative excitotoxic damage</option>
             <option value="alive">viability</option>
           </select>
         </label>
@@ -118,21 +243,6 @@
 
     <aside>
       <section class="panel">
-        <div class="section-heading">
-          <div>
-            <span class="eyebrow">intervention</span>
-            <h2>Lesion brush</h2>
-          </div>
-          <button id="lesion-toggle" type="button" aria-pressed="false">Arm</button>
-        </div>
-        <label class="range-control wide">
-          Radius <output id="lesion-radius-value">2.5 cells</output>
-          <input id="lesion-radius" type="range" min="0.5" max="16" value="2.5" step="0.5">
-        </label>
-        <p class="hint">Arm, then paint directly onto the dish. Damaged cells lose energy and every incident axon.</p>
-      </section>
-
-      <section class="panel">
         <div class="section-heading compact">
           <div>
             <span class="eyebrow">cadence</span>
@@ -159,14 +269,29 @@
         <div class="device-row"><span>learning phase</span><strong id="metric-learning-phase">—</strong></div>
         <div class="device-row"><span>lifecycle</span><strong id="metric-lifecycle">—</strong></div>
         <div class="device-row"><span>structure</span><strong id="metric-structure">—</strong></div>
-        <div class="device-row"><span>mean energy · stress</span><strong id="metric-homeostasis">—</strong></div>
+        <div class="device-row"><span>energy · stun · damage</span><strong id="metric-homeostasis">—</strong></div>
         <div class="device-row"><span>mean neuron age</span><strong id="metric-age">—</strong></div>
-        <div class="device-row"><span>population turnover</span><strong id="metric-turnover">—</strong></div>
+        <div class="device-row"><span id="metric-turnover-label">population turnover</span><strong id="metric-turnover">—</strong></div>
         <div class="device-row"><span>last death causes</span><strong id="metric-death-causes">—</strong></div>
         <div class="device-row"><span>input → output hops</span><strong id="metric-hops">—</strong></div>
-        <div class="device-row"><span>outputs reachable in time</span><strong id="metric-reachability">—</strong></div>
+        <div class="device-row"><span id="metric-reachability-label">outputs reachable in time</span><strong id="metric-reachability">—</strong></div>
         <div class="device-row"><span>attention entropy</span><strong id="metric-attention">—</strong></div>
         <div class="device-row"><span>effective parameters</span><strong id="metric-parameters">—</strong></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading compact">
+          <div>
+            <span class="eyebrow">checkpoint laboratory</span>
+            <h2>Saved organism</h2>
+          </div>
+        </div>
+        <div class="saved-organism-control">
+          <select id="saved-organism-select" aria-label="Saved organism" disabled></select>
+          <button id="saved-organism-load" type="button" disabled>Load</button>
+        </div>
+        <output id="saved-organism-status" class="saved-organism-status">no checkpoints found</output>
+        <p class="hint">Loads a trusted local checkpoint paused, with its learned graph and optimizer state intact.</p>
       </section>
 
       <section class="panel hyperparameter-panel" id="hyperparameter-panel">
